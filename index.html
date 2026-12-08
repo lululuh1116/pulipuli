@@ -4502,6 +4502,23 @@ function refreshSyncStatus(){
   else if(syncCfg.last)setSyncUI('ok','上次同步：'+new Date(syncCfg.last).toLocaleString('zh-TW',{hour12:false}));
   else setSyncUI('','已設定權杖，尚未同步');
 }
+/* 讀取並解析雲端備份檔；檔案存在但讀不出來（下載失敗、不是合法 JSON、空的）就丟錯，
+   讓 syncNow() 中止、不上傳，避免把讀不出來的雲端當成「沒有資料」而整包蓋掉 */
+const SYNC_UNREADABLE_MSG='雲端備份讀不出來，這次沒有同步，也沒有覆蓋雲端。請稍後再試。';
+async function readGistFile(f){
+  let obj=null;
+  try{
+    let content=f.content;
+    if(f.truncated){
+      const raw=await fetch(f.raw_url);
+      if(!raw.ok)throw new Error('raw '+raw.status);
+      content=await raw.text();
+    }
+    obj=JSON.parse(content);
+  }catch(e){obj=null;}
+  if(!obj||typeof obj!=='object')throw new Error(SYNC_UNREADABLE_MSG);
+  return obj;
+}
 async function syncNow(manual){
   if(!syncCfg.token){if(manual)toast('請先在設定貼上 GitHub 權杖');return;}
   if(syncing){syncPending=true;return;}
@@ -4521,11 +4538,7 @@ async function syncNow(manual){
         const g=await res.json();
         remoteStamp=g.updated_at;
         const f=g.files&&g.files[GIST_FILE];
-        if(f){
-          let content=f.content;
-          if(f.truncated){const raw=await fetch(f.raw_url);content=await raw.text();}
-          try{remote=JSON.parse(content);}catch(e){remote=null;}
-        }
+        if(f)remote=await readGistFile(f);
       }else throw new Error('讀取失敗 '+res.status);
     }
     if(!syncCfg.gistId){
@@ -4541,10 +4554,8 @@ async function syncNow(manual){
             const g=await res.json();
             remoteStamp=g.updated_at;
             const f=g.files[GIST_FILE];
-            let content=f.content;
-            if(f.truncated){const raw=await fetch(f.raw_url);content=await raw.text();}
-            try{remote=JSON.parse(content);}catch(e){remote=null;}
-          }
+            remote=await readGistFile(f);
+          }else throw new Error('讀取失敗 '+res.status);
         }
       }else throw new Error('權杖無效（'+ls.status+'）');
     }
@@ -4567,12 +4578,11 @@ async function syncNow(manual){
         if(g3.updated_at!==remoteStamp){
           const f3=g3.files&&g3.files[GIST_FILE];
           if(f3){
-            let c3=f3.content;
-            if(f3.truncated){const raw=await fetch(f3.raw_url);c3=await raw.text();}
-            try{const r3=JSON.parse(c3);applyRemotePayload(r3);}catch(e){}
+            const r3=await readGistFile(f3);
+            applyRemotePayload(r3);
           }
         }
-      }
+      }else throw new Error('讀取失敗 '+chk.status);
     }
     /* 上傳 */
     /* 上傳內容是在這一刻同步打包的；「上次同步」記成打包當下的時間，

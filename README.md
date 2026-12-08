@@ -133,6 +133,7 @@ README.md                     本文件
    - **設定 opts**：**整包比較**。雲端那份的 `updatedAt` 比本機新，就整包換成雲端的；否則保留本機的。
    - **方案甲（已實作）：第一次同步以雲端為準。** `first = (prevGist !== syncCfg.gistId)`，`prevGist` 是 `syncCfg.syncedGist`（這台上次成功對到的 Gist；舊版沒有這欄的，同步過就當作已對到目前 `gistId`）。`first` 為真時，雲端有的設定**不比時間，一律以雲端為準**；若本機設定內容不同（`stableStr()` 比較，忽略 `updatedAt`），會跳一則常駐通知告訴店家哪些品牌的設定被換掉。紀錄仍照常逐筆合併。
 3. **上傳前二次確認**：再抓一次 Gist，若 `updated_at` 跟剛下載時不同（別台搶先上傳了），把新的內容再合併一次（這次用一般規則，不是方案甲）。
+   - **讀不出來就中止**：第 1、3 步裡，雲端的 `pulipuli-data.json` 存在但讀不出來（`raw_url` 下載失敗、不是合法 JSON、空的），或讀取 Gist 的回應不成功，這次同步直接中止、不上傳、不動本機資料，畫面顯示「同步失敗：雲端備份讀不出來…」（`readGistFile()`）。Gist 裡沒有這個檔、Gist 回 404、完全沒有雲端備份時，照舊上傳。
 4. **上傳**：整包打包所有品牌（`collectAll()`），沒有 Gist 就新建，有就 PATCH 覆蓋。
 5. 記錄 `syncCfg.last = 打包當下的時間`、`syncCfg.syncedGist = gistId`。
 
