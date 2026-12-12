@@ -117,7 +117,7 @@ function cloudGetAll_(token, table, query) {
   const out = [];
   let total = null;
   for (let offset = 0, guard = 0; offset < 100000 && guard < 1000; offset = out.length, guard++) {
-    const resp = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/rest/v1/' + table + '?' + query +
+    const resp = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/rest/v1/' + table + '?' + safeQuery_(query) +
       '&limit=' + PAGE + '&offset=' + offset, {
       muteHttpExceptions: true,
       headers: { apikey: CONFIG.SUPABASE_KEY, Authorization: 'Bearer ' + token, Prefer: 'count=exact' }
@@ -135,6 +135,11 @@ function cloudGetAll_(token, table, query) {
   if (total === null) throw new Error('雲端資料庫沒有回總筆數（' + table + '），這次不同步');
   if (out.length !== total) throw new Error('雲端資料庫（' + table + '）只讀到 ' + out.length + '／' + total + ' 筆，這次不同步');
   return out;
+}
+
+/* Apps Script 的 UrlFetchApp 不收網址裡的「>」「(」「)」這類字元（2026-12-13 實跑：「下列引數無效」），先換成 %3E 這種寫法；雲端讀到時會換回來。 */
+function safeQuery_(q) {
+  return String(q).replace(/[<>()"' ]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
 }
 
 function headerOf_(resp, name) {

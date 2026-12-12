@@ -121,6 +121,12 @@ test('分頁：照總筆數讀到齊；讀不齊、沒回總筆數、HTTP 錯誤
   assert.match(calls[1].url, /limit=1000&offset=1000$/);
   assert.strictEqual(calls[0].opt.headers.Authorization, 'Bearer t');
   assert.strictEqual(calls[0].opt.headers.Prefer, 'count=exact');
+  // 網址裡的 > ( ) 要先換掉，Apps Script 才收（實跑遇到「下列引數無效」）
+  ({ ctx, calls } = load());
+  ctx.__respond = () => resp(200, [{ x: 1 }], { 'Content-Range': '0-0/1' });
+  ctx.cloudGetAll_('t', 'brand_options', 'select=brand_id,store:payload->store&type=in.(booking,income)');
+  assert.match(calls[0].url, /select=brand_id,store:payload-%3Estore&type=in\.%28booking,income%29&limit=1000&offset=0$/);
+  assert.ok(!/[<>()]/.test(calls[0].url));
   // 雲端單次上限被調小（每頁只回 500）：照總筆數繼續讀，不會當成讀完
   ({ ctx, calls } = load());
   n = 0;
