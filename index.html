@@ -4056,7 +4056,7 @@ function cloudAdapter(){
     apply:(list,extra)=>{
       extra=extra||{};
       const written={};
-      let failed=false;
+      let failed=false, orphans=0;
       applyingCloud=true;
       try{
         /* 新手機自動建的空白品牌（雲端沒有）：先拿掉，畫面改用雲端的品牌 */
@@ -4088,7 +4088,9 @@ function cloudAdapter(){
         });
         Object.keys(byBrand).forEach(bid=>{
           const b=brands.find(x=>x.id===bid);
-          if(!b||b.deleted)return;
+          /* 品牌還沒抓到（只抓有變動時，紀錄比品牌先到）：先不寫，告訴 cloud.js 這輪不要往前推起點 */
+          if(!b){orphans+=byBrand[bid].items.length;return;}
+          if(b.deleted)return;
           const isCur=(bid===curBrand);
           let recs=isCur?records:loadJSON(K_REC(bid),[]);
           if(!Array.isArray(recs))recs=[];
@@ -4129,7 +4131,7 @@ function cloudAdapter(){
         ensureCurBrand();
         go(curPage);
       }finally{applyingCloud=false;}
-      return {written:written,failed:failed};
+      return {written:written,failed:failed,orphans:orphans};
     },
     /* 手動比對用：兩邊都先過白名單驗證再比 */
     normalize:(kind,p)=>kind==='brand'?((sanitizePayload({brands:[p],data:{}}).brands||[])[0]||null):kind==='options'?sanitizeOpts(p):sanitizeRecord(p),
