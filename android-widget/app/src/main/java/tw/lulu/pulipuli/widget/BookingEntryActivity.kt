@@ -21,7 +21,6 @@ import android.widget.TextView
 import android.widget.Toast
 import java.time.LocalDate
 import java.util.UUID
-import org.json.JSONArray
 import org.json.JSONObject
 
 /* 新增預約小視窗（LULU 2026-12-13 Q38B、Q39、Q40A）：從小工具的「+ 預約」跳出來，浮在桌面上。
@@ -37,11 +36,20 @@ class BookingEntryActivity : Activity() {
     private var channel = ""
     private val chosen = LinkedHashMap<String, Item>()   // 服務名稱 → 項目（複選）
 
-    /* 這一筆的 id 整個小視窗不變；mutationId 跟著內容變（內容一樣的重送用同一個，雲端只寫一次）。 */
-    private val recordId = Rules.newId(System.currentTimeMillis())
-    private var mutationId = UUID.randomUUID().toString()
-    private var sentFingerprint: String? = null
-    private var sentPayload: JSONObject? = null
+    /* 按「存」那一刻把內容凍結成一份（Pending），存在手機上（加密）。結果不明時表單鎖住，
+       只能「再送一次」（同一個 mutationId、同一份內容，雲端只會寫一次）或「放棄」；
+       小視窗關掉、轉橫、手機重開機後再打開，也是先處理這一筆（審查 #1228）。 */
+    private class Pending(val recordId: String, val mutationId: String, val brandId: String, val payload: JSONObject, val at: Long) {
+        fun toJson(): String = JSONObject().put("recordId", recordId).put("mutationId", mutationId).put("brandId", brandId)
+            .put("payload", payload).put("at", at).toString()
+        companion object {
+            fun parse(json: String?): Pending? = try {
+                val j = JSONObject(json ?: return null)
+                Pending(j.getString("recordId"), j.getString("mutationId"), j.getString("brandId"), j.getJSONObject("payload"), j.getLong("at"))
+            } catch (e: Exception) { null }
+        }
+    }
+    private var pending: Pending? = null
     private var sending = false
     private var done = false
 
@@ -63,6 +71,8 @@ class BookingEntryActivity : Activity() {
     private lateinit var depositView: EditText
     private lateinit var messageView: TextView
     private lateinit var saveButton: TextView
+    private lateinit var form: LinearLayout
+    private lateinit var giveUpButton: TextView
 
     private val main = Handler(Looper.getMainLooper())
     private val d by lazy { resources.displayMetrics.density }
@@ -81,10 +91,13 @@ class BookingEntryActivity : Activity() {
         brands = cache.brands
         brandId = intent.getStringExtra(EXTRA_BRAND)?.takeIf { id -> brands.any { it.id == id } } ?: brands.first().id
         channel = store.lastChannel
+        pending = Pending.parse(store.pendingJson)
         setContentView(build())
         render()
-        loadDay(date.toString())
+        if (pending != null) showPendingPrompt() else loadDay(date.toString())
     }
+
+    private fun alive() = !isFinishing && !isDestroyed
 
     private fun brand(): Brand = brands.first { it.id == brandId }
 
@@ -102,8 +115,10 @@ class BookingEntryActivity : Activity() {
 
     private fun label(s: String) = text(s, 12f, getColor(R.color.widget_sub)).apply { layoutParams = lp(10f) }
 
-    private fun input(hint: String, type: Int) = EditText(this).apply {
+    private fun input(hint: String, type: Int, max: Int) = EditText(this).apply {
         this.hint = hint
+        // 長度上限跟網頁版的白名單一樣（名字 100、管道 50、款式細節 500），超過的網頁版也會切掉
+        filters = arrayOf(android.text.InputFilter.LengthFilter(max))
         textSize = 14f
         setTextColor(getColor(R.color.widget_text)); setHintTextColor(getColor(R.color.widget_sub))
         background = bg(getColor(R.color.app_page), 8f)
@@ -125,7 +140,7 @@ class BookingEntryActivity : Activity() {
         if (on) getColor(R.color.app_btn_text) else getColor(if (dim) R.color.app_line else R.color.widget_text), bold = on).apply {
         background = bg(if (on) getColor(R.color.brand) else getColor(R.color.chip_off), 7f)
         setPadding(dp(11f), dp(6f), dp(11f), dp(6f))
-        setOnClickListener { onClick() }
+        setOnClickListener { if (isEnabled) onClick() }
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f) }
     }
 
@@ -135,6 +150,7 @@ class BookingEntryActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
         }
+        form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         head.addView(text("新增預約", 16f, c(R.color.widget_text), bold = true),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -144,38 +160,40 @@ class BookingEntryActivity : Activity() {
         })
         root.addView(head)
 
-        brandRow = chipRow(); root.addView(scroller(brandRow).apply { layoutParams = lp(8f) })
+        brandRow = chipRow(); form.addView(scroller(brandRow).apply { layoutParams = lp(8f) })
 
-        root.addView(label("客人名字（必填）"))
-        nameView = input("例：布丁狗", InputType.TYPE_CLASS_TEXT)
-        root.addView(nameView)
+        form.addView(label("客人名字（必填）"))
+        nameView = input("例：布丁狗", InputType.TYPE_CLASS_TEXT, 100)
+        form.addView(nameView)
 
-        root.addView(label("日期"))
-        dateRow = chipRow(); root.addView(scroller(dateRow))
+        form.addView(label("日期"))
+        dateRow = chipRow(); form.addView(scroller(dateRow))
         dateText = text("", 13f, c(R.color.widget_text)).apply { layoutParams = lp(6f) }
-        root.addView(dateText)
+        form.addView(dateText)
         dayText = text("", 12f, c(R.color.widget_sub)).apply { layoutParams = lp(2f) }
-        root.addView(dayText)
+        form.addView(dayText)
 
-        root.addView(label("時間（24 小時制）"))
-        timeRow = chipRow(); root.addView(scroller(timeRow))
+        form.addView(label("時間（24 小時制）"))
+        timeRow = chipRow(); form.addView(scroller(timeRow))
 
-        root.addView(label("預約管道"))
-        channelRow = chipRow(); root.addView(scroller(channelRow))
-        channelOther = input("其他管道（自行輸入）", InputType.TYPE_CLASS_TEXT)
+        form.addView(label("預約管道"))
+        channelRow = chipRow(); form.addView(scroller(channelRow))
+        channelOther = input("其他管道（自行輸入）", InputType.TYPE_CLASS_TEXT, 50)
         if (channel.isNotEmpty() && channel !in Rules.CHANNELS) { channelOther.setText(channel); channel = "" }
         channelOther.setOnFocusChangeListener { _, focus -> if (focus && channel.isNotEmpty()) { channel = ""; renderChannels() } }
-        root.addView(channelOther)
+        form.addView(channelOther)
 
         svcLabel = label("預計做的服務（可複選）")
-        root.addView(svcLabel)
-        svcRow = chipRow(); root.addView(scroller(svcRow))
-        noteView = input("款式細節、客人需求…", InputType.TYPE_CLASS_TEXT)
-        root.addView(noteView)
+        form.addView(svcLabel)
+        svcRow = chipRow(); form.addView(scroller(svcRow))
+        noteView = input("款式細節、客人需求…", InputType.TYPE_CLASS_TEXT, 500)
+        form.addView(noteView)
 
-        root.addView(label("訂金"))
-        depositView = input("已收訂金金額（沒收留空）", InputType.TYPE_CLASS_NUMBER)
-        root.addView(depositView)
+        form.addView(label("訂金"))
+        depositView = input("已收訂金金額（沒收留空）", InputType.TYPE_CLASS_NUMBER, 7)
+        form.addView(depositView)
+
+        root.addView(form)
 
         messageView = text("", 13f, c(R.color.widget_warn)).apply { visibility = View.GONE; layoutParams = lp(10f) }
         root.addView(messageView)
@@ -183,10 +201,24 @@ class BookingEntryActivity : Activity() {
         saveButton = text("存", 16f, c(R.color.app_btn_text), bold = true).apply {
             gravity = Gravity.CENTER
             background = bg(c(R.color.brand), 9f)
-            setOnClickListener { if (done) finish() else submit() }
+            setOnClickListener {
+                when {
+                    done -> finish()
+                    sending -> Unit
+                    pending != null -> resend()
+                    else -> submit()
+                }
+            }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46f)).apply { topMargin = dp(12f) }
         }
         root.addView(saveButton)
+        giveUpButton = text("放棄這筆", 13f, c(R.color.widget_sub)).apply {
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setPadding(0, dp(10f), 0, dp(2f))
+            setOnClickListener { giveUp() }
+        }
+        root.addView(giveUpButton)
 
         // 整個視窗可以上下捲（欄位多，鍵盤跳出來時也看得到「存」）
         return ScrollView(this).apply {
@@ -204,7 +236,22 @@ class BookingEntryActivity : Activity() {
         renderTimes()
         renderChannels()
         renderServices()
+        val locked = sending || pending != null || done
+        setEnabledDeep(form, !locked)
         saveButton.alpha = if (sending) 0.5f else 1f
+        saveButton.text = when {
+            done -> "關閉"
+            pending != null -> "再送一次（不會存兩筆）"
+            else -> "存"
+        }
+        giveUpButton.visibility = if (pending != null && !sending && !done) View.VISIBLE else View.GONE
+    }
+
+    /* 送出中、結果不明時整個表單鎖住，送出去的內容跟畫面上的不會不一樣（審查 #1228）。 */
+    private fun setEnabledDeep(v: View, enabled: Boolean) {
+        v.isEnabled = enabled
+        v.alpha = if (v === form) (if (enabled) 1f else 0.55f) else v.alpha
+        if (v is ViewGroup) for (i in 0 until v.childCount) setEnabledDeep(v.getChildAt(i), enabled)
     }
 
     private fun renderDate() {
@@ -296,8 +343,10 @@ class BookingEntryActivity : Activity() {
     private fun fetchDay(ymd: String): Api.Result {
         val r = Api.day(applicationContext, ymd)
         if (r is Api.Result.Ok) {
-            val list = try { Codec.recordsOf(r.body) } catch (e: Exception) { null }
-            return if (list == null) Api.Result.Failed("資料看不懂") else { main.post { dayRecords[ymd] = list }; r }
+            val rows = try { org.json.JSONArray(r.body).length() } catch (e: Exception) { -1 }
+            // 讀到上限就當成讀不完整（不能說「這天沒有撞單」），存的時候會多問一次
+            val list = if (rows < 0 || rows >= Api.DAY_LIMIT) null else try { Codec.recordsOf(r.body) } catch (e: Exception) { null }
+            return if (list == null) Api.Result.Failed("這天的資料讀不完整") else { main.post { dayRecords[ymd] = list }; r }
         }
         return r
     }
@@ -309,6 +358,7 @@ class BookingEntryActivity : Activity() {
         Thread {
             val r = fetchDay(ymd)
             main.post {
+                if (!alive()) return@post
                 loadingDays.remove(ymd)
                 if (r !is Api.Result.Ok) dayRecords[ymd] = null
                 if (r is Api.Result.LoginNeeded) showMessage("登入失效，請打開 App 重新登入")
@@ -323,13 +373,14 @@ class BookingEntryActivity : Activity() {
 
     private fun deposit(): Double = depositView.text.toString().trim().toDoubleOrNull()?.takeIf { it > 0 } ?: 0.0
 
-    private fun fingerprint(name: String): String = listOf(brandId, date.toString(), time, name, currentChannel(),
-        chosen.keys.joinToString("|"), noteView.text.toString().trim(), deposit().toString()).joinToString("\u0001")
-
     private fun submit() {
-        if (sending) return
+        if (sending || pending != null) return
         val name = nameView.text.toString().trim()
         if (name.isEmpty()) { showMessage("先填客人名字"); nameView.requestFocus(); return }
+        // 按下去這一刻的內容凍結起來；之後的確認、送出、提示都用這一份（審查 #1228）
+        val snap = Codec.bookingPayload(Rules.newId(System.currentTimeMillis()), date.toString(), System.currentTimeMillis(),
+            name, time, currentChannel(), chosen.values.toList(), noteView.text.toString().trim(), deposit())
+        val bid = brandId
         sending = true
         showMessage("檢查這天的預約…")
         render()
@@ -337,8 +388,9 @@ class BookingEntryActivity : Activity() {
         Thread {
             val r = if (dayRecords[ymd] != null) null else fetchDay(ymd)
             main.post {
+                if (!alive()) return@post
                 if (r is Api.Result.LoginNeeded) { stop("登入失效，請打開 App 重新登入"); return@post }
-                confirmThen(name, ymd, dayRecords[ymd])
+                confirmThen(bid, snap, dayRecords[ymd])
             }
         }.start()
     }
@@ -350,25 +402,35 @@ class BookingEntryActivity : Activity() {
     }
 
     /* 跟網頁版同樣的三個確認，一個一個問；按取消就不存。 */
-    private fun confirmThen(name: String, ymd: String, day: List<Booking>?) {
+    private fun confirmThen(bid: String, snap: JSONObject, day: List<Booking>?) {
+        val ymd = snap.getString("date")
+        val time = snap.getString("time")
+        val b = brands.first { it.id == bid }
+        val md = Fmt.parseDate(ymd)?.let { Fmt.md(it) } ?: ymd
         val asks = ArrayList<String>()
-        val md = Fmt.md(date)
-        if (day == null) asks.add("這天的預約讀不到，沒辦法檢查撞單和別家店的行程，仍要存嗎？")
-        if (Rules.isOffDay(brand(), ymd)) asks.add("$md 是公休日，仍要把預約排在這天嗎？")
+        if (day == null) asks.add("這天的預約讀不完整，沒辦法檢查撞單和別家店的行程，仍要存嗎？")
+        if (Rules.isOffDay(b, ymd)) asks.add("$md 是公休日，仍要把預約排在這天嗎？")
         if (day != null) {
-            val other = Rules.otherBusy(day, brandId)
+            val other = Rules.otherBusy(day, bid)
             if (other.isNotEmpty()) {
                 val names = other.map { id -> brands.firstOrNull { it.id == id }?.short ?: "別家店" }.joinToString("、")
                 asks.add("$md 你在「$names」已經有行程，仍要把預約排在這一家嗎？")
             }
-            val near = Rules.nearby(day, brandId, time)
+            val near = Rules.nearby(day, bid, time)
             if (near.isNotEmpty()) {
                 val who = near.joinToString("、") { it.time + " " + it.name.ifBlank { if (it.type == "income") "已結帳客人" else "客人" } }
                 asks.add("注意撞單：當天已有「$who」的預約，時間很接近，仍要儲存嗎？")
             }
         }
         fun next(i: Int) {
-            if (i >= asks.size) { send(name); return }
+            if (!alive()) return
+            if (i >= asks.size) {
+                val p = Pending(snap.getString("id"), UUID.randomUUID().toString(), bid, snap, System.currentTimeMillis())
+                store.savePending(p.toJson())   // 先記下來再送：送到一半被關掉，下次打開還找得到
+                pending = p
+                send(p)
+                return
+            }
             AlertDialog.Builder(this)
                 .setMessage(asks[i])
                 .setPositiveButton("仍要存") { _, _ -> next(i + 1) }
@@ -379,73 +441,96 @@ class BookingEntryActivity : Activity() {
         next(0)
     }
 
-    private fun send(name: String) {
+    private fun resend() {
+        val p = pending ?: return
+        sending = true
+        render()
+        send(p)
+    }
+
+    /* 送出 pending。同一個 mutationId＋同一份內容：不管送幾次，雲端只會寫一次、回傳同一個結果。 */
+    private fun send(p: Pending) {
+        sending = true
         showMessage("存檔中…")
-        val fp = fingerprint(name)
-        val changedAfterTry = sentFingerprint != null && sentFingerprint != fp
-        if (sentFingerprint != fp) {
-            mutationId = UUID.randomUUID().toString()
-            sentPayload = Codec.bookingPayload(recordId, date.toString(), System.currentTimeMillis(), name, time, currentChannel(),
-                chosen.values.toList(), noteView.text.toString().trim(), deposit())
-        }
-        val payload = sentPayload!!
-        val mid = mutationId
-        val bid = brandId
+        render()
         Thread {
-            // 上一次按「存」結果不明、這次內容又改了：先確認上一次有沒有其實已經存進去，避免存成兩筆
-            if (changedAfterTry) {
-                val ex = Api.recordExists(applicationContext, recordId)
-                if (ex is Api.Result.Ok && (try { JSONArray(ex.body).length() > 0 } catch (e: Exception) { false })) {
-                    main.post { alreadySaved() }
-                    return@Thread
-                }
-                if (ex !is Api.Result.Ok) {
-                    main.post { stop("沒存到：" + resultText(ex) + "。再按一次「存」試試。") }
-                    return@Thread
-                }
-            }
-            main.post { sentFingerprint = fp }
-            val r = Api.addRecord(applicationContext, bid, payload, mid)
-            main.post {
-                when (r) {
-                    is Api.Result.Ok -> {
-                        val j = try { JSONObject(r.body) } catch (e: Exception) { JSONObject() }
-                        when (j.optString("status")) {
-                            "ok" -> saved(name)
-                            "conflict" -> alreadySaved()
-                            else -> stop("沒存到：雲端回的資料看不懂。再按一次「存」不會存兩筆。")
-                        }
-                    }
-                    else -> stop("沒存到：" + resultText(r) + "。再按一次「存」不會存兩筆。")
-                }
-            }
+            val r = Api.addRecord(applicationContext, p.brandId, p.payload, p.mutationId)
+            main.post { onResult(p, r) }
         }.start()
     }
 
-    private fun resultText(r: Api.Result): String = when (r) {
-        is Api.Result.LoginNeeded -> "登入失效，請打開 App 重新登入"
-        is Api.Result.Forbidden -> "這個帳號不能新增預約"
-        is Api.Result.Failed -> r.message
-        is Api.Result.Ok -> ""
+    private fun onResult(p: Pending, r: Api.Result) {
+        val status = if (r is Api.Result.Ok) (try { JSONObject(r.body).optString("status") } catch (e: Exception) { "" }) else ""
+        // 確定的結果才清掉 pending；結果不明的留著（關掉小視窗也還在）
+        val decided = when (r) {
+            is Api.Result.Ok -> status == "ok" || status == "conflict"
+            is Api.Result.Failed -> !r.unknown
+            is Api.Result.LoginNeeded, is Api.Result.Forbidden -> true
+        }
+        if (decided) store.clearPending()
+        if (!alive()) {
+            if (status == "ok") Thread { Refresher.refresh(applicationContext) }.start()
+            return
+        }
+        sending = false
+        if (decided) pending = null
+        when {
+            r is Api.Result.Ok && status == "ok" -> { saved(p); return }
+            r is Api.Result.Ok && status == "conflict" -> {
+                // 新紀錄的 id 是這次才產生的，雲端已經有同一個 id 幾乎不可能（不是前一次按的那筆：同一次重送雲端回的是 ok）
+                done = true
+                showMessage("雲端已經有同一個編號的紀錄，這筆沒有存。請關掉小視窗重新開一次再存。")
+            }
+            r is Api.Result.Ok -> showMessage("雲端回的資料看不懂，不確定有沒有存進去。按「再送一次」不會存兩筆。")
+            r is Api.Result.LoginNeeded -> showMessage("沒存到：登入失效，請打開 App 重新登入。")
+            r is Api.Result.Forbidden -> showMessage("沒存到：這個帳號不能新增預約。")
+            r is Api.Result.Failed && r.unknown -> showMessage("不確定有沒有存進去（${r.message}）。按「再送一次」不會存兩筆。")
+            r is Api.Result.Failed -> showMessage("沒存到：${r.message}。改好可以再按「存」。")
+        }
+        render()
     }
 
-    private fun saved(name: String) {
-        if (channel.isNotEmpty() || channelOther.text.toString().isNotBlank()) store.lastChannel = currentChannel()
-        Toast.makeText(applicationContext, "已新增預約：$name（${brand().short} ${Fmt.md(date)}${if (time.isNotEmpty()) " $time" else ""}）", Toast.LENGTH_LONG).show()
+    private fun saved(p: Pending) {
+        val ch = p.payload.optString("channel")
+        if (ch.isNotEmpty()) store.lastChannel = ch
+        val b = brands.firstOrNull { it.id == p.brandId }
+        val ymd = p.payload.optString("date")
+        val t = p.payload.optString("time")
+        val md = Fmt.parseDate(ymd)?.let { Fmt.md(it) } ?: ymd
+        Toast.makeText(applicationContext, "已新增預約：${p.payload.optString("name")}（${b?.short ?: ""} $md${if (t.isNotEmpty()) " $t" else ""}）",
+            Toast.LENGTH_LONG).show()
         val app = applicationContext
         Thread { Refresher.refresh(app) }.start()   // 小工具馬上更新
         finish()
     }
 
-    /* 上一次按「存」其實已經存進去了（當時沒收到回應）。不再存第二筆。 */
-    private fun alreadySaved() {
-        sending = false
-        done = true
-        showMessage("這筆剛剛已經存進去了（是前一次按「存」的內容）。要改內容請到 PuliPuli 網頁版修改。")
-        saveButton.text = "關閉"
-        val app = applicationContext
-        Thread { Refresher.refresh(app) }.start()
+    /* 打開小視窗時，上一次按「存」還不知道結果：先問要再送一次還是放棄。 */
+    private fun showPendingPrompt() {
+        val p = pending ?: return
+        val pl = p.payload
+        val b = brands.firstOrNull { it.id == p.brandId }
+        val ymd = pl.optString("date")
+        val md = Fmt.parseDate(ymd)?.let { Fmt.md(it) } ?: ymd
+        val t = pl.optString("time")
+        showMessage("上一次按「存」的「${pl.optString("name")}　${b?.short ?: ""} $md${if (t.isNotEmpty()) " $t" else ""}」還不確定有沒有存進去。" +
+            "按「再送一次」不會存兩筆；不要這筆就按「放棄這筆」。")
         render()
+    }
+
+    private fun giveUp() {
+        AlertDialog.Builder(this)
+            .setMessage("放棄這筆？如果它其實已經存進去了，會照樣出現在預約列表裡，要刪請到網頁版。")
+            .setPositiveButton("放棄") { _, _ ->
+                store.clearPending()
+                pending = null
+                showMessage(null)
+                render()
+                loadDay(date.toString())
+                val app = applicationContext
+                Thread { Refresher.refresh(app) }.start()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     companion object {

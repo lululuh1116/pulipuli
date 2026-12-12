@@ -29,9 +29,11 @@
             </intent-filter>
         </activity>
 
-        <!-- 新增預約小視窗：從小工具的「+ 預約」跳出來，浮在桌面上 -->
+        <!-- 新增預約小視窗：從小工具的「+ 預約」跳出來，浮在桌面上。
+             轉橫、鍵盤、字型大小改變時不重建（重建會丟掉填到一半的內容；按了「存」的那筆另外存在手機上） -->
         <activity
             android:name=".BookingEntryActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|fontScale|uiMode"
             android:exported="false"
             android:theme="@style/PopupTheme"
             android:excludeFromRecents="true"

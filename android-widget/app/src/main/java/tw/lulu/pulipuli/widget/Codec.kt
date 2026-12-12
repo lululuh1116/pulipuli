@@ -57,8 +57,10 @@ object Codec {
             alive.add(id)
         }
         val bookingsOut = JSONArray()
+        val rowsUp = JSONArray(upcomingJson).length()
         recordsOf(upcomingJson).filter { it.brand in alive }.forEach { bookingsOut.put(toJson(it)) }
-        return JSONObject().put("brands", brandsOut).put("bookings", bookingsOut)
+        // 讀到上限：後面可能還有，小工具的「還有 N 筆」寫成「N 筆以上」
+        return JSONObject().put("brands", brandsOut).put("bookings", bookingsOut).put("truncated", rowsUp >= Config.UPCOMING_LIMIT)
     }
 
     /* 雲端 records 列（brand_id, id, payload）→ Booking。收入只留有預約時間的（檢查撞單用）。 */
@@ -88,7 +90,7 @@ object Codec {
             .put("name", b.name).put("channel", b.channel).put("plans", plans).put("planNote", b.planNote).put("deposit", b.deposit)
     }
 
-    class Cache(val brands: List<Brand>, val bookings: List<Booking>)
+    class Cache(val brands: List<Brand>, val bookings: List<Booking>, val truncated: Boolean = false)
 
     fun readCache(json: String?): Cache? {
         if (json == null) return null
@@ -110,7 +112,7 @@ object Codec {
                 Booking(o.str("brand"), o.str("id"), o.str("type"), o.str("date"), o.str("time"), o.str("name"), o.str("channel"),
                     items(o.optJSONArray("plans")), o.str("planNote"), o.optDouble("deposit", 0.0).takeIf { !it.isNaN() } ?: 0.0)
             }
-            Cache(brands, bookings)
+            Cache(brands, bookings, j.optBoolean("truncated", false))
         } catch (e: Exception) {
             null
         }

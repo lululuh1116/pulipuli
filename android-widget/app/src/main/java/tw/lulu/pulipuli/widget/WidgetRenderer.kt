@@ -73,20 +73,20 @@ object WidgetRenderer {
             else -> null
         }
 
-        // 兩顆「+ 預約」：一家店一顆（最多兩家；其他店在小視窗裡可以切換）
+        // 兩顆「+ 預約」：一家店一顆（最多兩家；其他店在小視窗裡可以切換）。
+        // 只有能新增的帳號、而且已經抓到店家資料才出現；沒登入、只能看、還沒抓到資料都不顯示（審查 #1229）。
         val brands = cache?.brands ?: emptyList()
         BTN_IDS.forEachIndexed { i, btn ->
             val b = brands.getOrNull(i)
-            if (message != null && i > 0 || (message == null && b == null)) {
+            if (!loggedIn || !store.canWrite || cache == null || b == null) {
                 rv.setViewVisibility(btn, View.GONE)
                 return@forEachIndexed
             }
             rv.setViewVisibility(btn, View.VISIBLE)
-            rv.setTextViewText(btn, if (b != null) "+ ${b.short} 預約" else "+ 預約")
-            val intent = if (loggedIn && store.canWrite) Intent(context, BookingEntryActivity::class.java)
-                .putExtra(BookingEntryActivity.EXTRA_BRAND, b?.id ?: "")
+            rv.setTextViewText(btn, "+ ${b.short} 預約")
+            val intent = Intent(context, BookingEntryActivity::class.java)
+                .putExtra(BookingEntryActivity.EXTRA_BRAND, b.id)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            else Intent(context, MainActivity::class.java)
             rv.setOnClickPendingIntent(btn, pending(context, 10 + i, intent))
         }
 
@@ -126,7 +126,8 @@ object WidgetRenderer {
         }
         val more = list.size - minOf(max, list.size)
         rv.setViewVisibility(R.id.bk_more, if (more > 0) View.VISIBLE else View.GONE)
-        rv.setTextViewText(R.id.bk_more, "還有 $more 筆")
+        rv.setTextViewText(R.id.bk_more, if (cache.truncated) "還有 $more 筆以上" else "還有 $more 筆")
+        rv.setOnClickPendingIntent(R.id.bk_more, pending(context, 2, Intent(Intent.ACTION_VIEW, Uri.parse(Config.WEB_URL))))
         return rv
     }
 

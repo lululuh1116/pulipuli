@@ -102,28 +102,27 @@ object Api {
         class Ok(val body: String) : Result()
         object LoginNeeded : Result()
         object Forbidden : Result()
-        class Failed(val message: String) : Result()
+        /* unknown＝送出去了但不知道雲端有沒有處理（斷線、逾時、雲端 5xx）；false＝確定沒有寫進去。 */
+        class Failed(val message: String, val unknown: Boolean = false) : Result()
     }
 
-    /* 帶短期憑證呼叫；雲端說憑證過期（401）就換一次新的再送一次。 */
+    /* 帶短期憑證呼叫；雲端說憑證過期（401）就換一次新的再送一次。
+       只有換憑證的端點明確拒絕（Session 裡）才清掉登入；這裡第二次 401 只回報失敗，不清登入。 */
     fun authed(context: Context, method: String, path: String, json: String? = null): Result {
+        var rejected: String? = null
         for (attempt in 0..1) {
-            val token = when (val t = Session.accessToken(context, force = attempt > 0)) {
+            val token = when (val t = Session.accessToken(context, rejected)) {
                 is Session.Token.Ok -> t.value
                 is Session.Token.LoginNeeded -> return Result.LoginNeeded
-                is Session.Token.Failed -> return Result.Failed(t.message)
+                is Session.Token.Failed -> return Result.Failed(t.message)   // 還沒送出，確定沒寫進去
             }
-            val r = try { call(method, path, token, json) } catch (e: Exception) { return Result.Failed(networkMessage(e)) }
+            val r = try { call(method, path, token, json) } catch (e: Exception) { return Result.Failed(networkMessage(e), unknown = true) }
             when {
                 r.code in 200..299 -> return Result.Ok(r.body)
-                r.code == 401 && attempt == 0 -> continue
-                r.code == 401 -> {
-                    // 剛換的新憑證還是被拒：當成登入失效，請她重新登入（不然小工具會一直顯示舊資料）
-                    Store(context).clearLogin(Store.STATE_EXPIRED)
-                    return Result.LoginNeeded
-                }
+                r.code == 401 && attempt == 0 -> rejected = token
+                r.code == 401 -> return Result.Failed("雲端拒絕這次請求（401），請稍後再試；一直這樣就重新登入")
                 r.code == 403 -> return Result.Forbidden
-                else -> return Result.Failed(errorText(r))
+                else -> return Result.Failed(errorText(r), unknown = r.code >= 500)
             }
         }
         return Result.Failed("發生錯誤")
@@ -134,7 +133,13 @@ object Api {
         j.optString("message").ifBlank { "雲端回應 ${r.code}" }
     } catch (e: Exception) { "雲端回應 ${r.code}" }
 
-    fun membership(context: Context): Result = authed(context, "POST", "/rest/v1/rpc/my_membership", "{}")
+    /* 登入後還沒存憑證之前，用這次拿到的短期憑證直接問「我是哪家店、什麼角色」。 */
+    fun membershipWith(access: String): Result = try {
+        val r = call("POST", "/rest/v1/rpc/my_membership", access, "{}")
+        if (r.code in 200..299) Result.Ok(r.body) else Result.Failed(errorText(r))
+    } catch (e: Exception) {
+        Result.Failed(networkMessage(e))
+    }
 
     fun brands(context: Context): Result = authed(context, "GET", "/rest/v1/brands?select=id,payload,deleted&order=id")
 
@@ -146,9 +151,11 @@ object Api {
         "/rest/v1/records?select=brand_id,id,payload&deleted=is.false&type=eq.booking&date=gte.${enc(fromYmd)}" +
             "&order=date,id&limit=${Config.UPCOMING_LIMIT}")
 
+    const val DAY_LIMIT = 500
+
     /* 某一天兩家店的預約和收入（新增預約時檢查撞單、跨店用）。 */
     fun day(context: Context, ymd: String): Result = authed(context, "GET",
-        "/rest/v1/records?select=brand_id,id,payload&deleted=is.false&type=in.(booking,income)&date=eq.${enc(ymd)}&order=id&limit=500")
+        "/rest/v1/records?select=brand_id,id,payload&deleted=is.false&type=in.(booking,income)&date=eq.${enc(ymd)}&order=id&limit=$DAY_LIMIT")
 
     /* 新增一筆預約。mutationId 同一次重送不變：雲端只會寫一次，回傳同一個結果。 */
     fun addRecord(context: Context, brandId: String, payload: JSONObject, mutationId: String): Result {
@@ -157,10 +164,6 @@ object Api {
             .put("p_payload", payload).put("p_base_revision", 0).put("p_mutation_id", mutationId)
         return authed(context, "POST", "/rest/v1/rpc/apply_mutation", body.toString())
     }
-
-    /* 這筆紀錄在雲端有沒有（上一次按「存」結果不明、內容又改過時，先確認，避免存成兩筆）。 */
-    fun recordExists(context: Context, id: String): Result = authed(context, "GET",
-        "/rest/v1/records?select=brand_id,id&id=eq.${enc(id)}&limit=1")
 
     fun parseArray(body: String): JSONArray = JSONArray(body)
 }

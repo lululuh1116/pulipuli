@@ -35,8 +35,10 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
         store = Store(this)
+        // 沒登入時一打開就擋截圖（輸入密碼的畫面），不等到 onResume
+        if (!store.loggedIn) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        setContentView(R.layout.activity_main)
         loginGroup = findViewById(R.id.login_group)
         statusGroup = findViewById(R.id.status_group)
         emailView = findViewById(R.id.email)
@@ -99,7 +101,8 @@ class MainActivity : Activity() {
 
     private fun alive() = !isFinishing && !isDestroyed
 
-    private fun background(work: () -> Unit) = Thread(work).start()
+    /* 背景工作；發生沒預料到的錯誤時，也要把按鈕恢復（finally 交給呼叫的人）。 */
+    private fun background(work: () -> Unit) = Thread { try { work() } catch (e: Exception) { } }.start()
 
     private fun render() {
         val loggedIn = store.loggedIn
@@ -124,6 +127,7 @@ class MainActivity : Activity() {
     }
 
     private fun doLogin() {
+        if (!loginButton.isEnabled) return   // 登入中，鍵盤的「完成」再按一次不理
         val email = emailView.text?.toString()?.trim() ?: ""
         val password = passwordView.text?.toString() ?: ""
         if (email.isEmpty() || password.isEmpty()) {
@@ -134,38 +138,42 @@ class MainActivity : Activity() {
         loginButton.isEnabled = false
         loginMessage.text = "登入中…"
         background {
-            val result = Api.login(email, password)
-            var message = ""
+            var message = "登入沒成功：發生錯誤"
             var refreshed: Refresher.Outcome? = null
-            if (result is Api.AuthResult.Ok) {
-                store.saveTokens(result.tokens.access, result.tokens.refresh, result.tokens.expiresAt)
-                val m = Api.membership(applicationContext)
-                val role = if (m is Api.Result.Ok) (try { JSONObject(m.body).optString("role", "") } catch (e: Exception) { "" }) else ""
-                if (role != "owner" && role != "viewer") {
-                    // 不是這家店的帳號（或這次問不到）：不留登入
-                    val access = store.accessToken
-                    if (access != null) Api.logout(access)
-                    store.clearLogin(Store.STATE_LOGGED_OUT)
-                    message = if (m is Api.Result.Ok) "這個帳號不是 PuliPuli 的店家帳號。" else "登入後確認帳號沒成功，請再試一次。"
-                } else {
-                    store.saveAccount(email, role)
-                    Scheduler.ensurePeriodic(applicationContext)
-                    refreshed = Refresher.refresh(applicationContext)
-                }
-            } else {
+            try {
+                val result = Api.login(email, password)
                 message = when (result) {
+                    is Api.AuthResult.Ok -> {
+                        // 先用這次拿到的憑證確認是 PuliPuli 的帳號，確認了才存進手機（審查 #1229）
+                        val m = Api.membershipWith(result.tokens.access)
+                        val role = if (m is Api.Result.Ok) (try { JSONObject(m.body).optString("role", "") } catch (e: Exception) { "" }) else ""
+                        if (role == "owner" || role == "viewer") {
+                            synchronized(Session.lock) {
+                                store.saveTokens(result.tokens.access, result.tokens.refresh, result.tokens.expiresAt)
+                                store.saveAccount(email, role)
+                            }
+                            Scheduler.ensurePeriodic(applicationContext)
+                            refreshed = Refresher.refresh(applicationContext)
+                            ""
+                        } else {
+                            Api.logout(result.tokens.access)
+                            if (m is Api.Result.Ok) "這個帳號不是 PuliPuli 的店家帳號。" else "登入後確認帳號沒成功，請再試一次。"
+                        }
+                    }
                     is Api.AuthResult.Rejected -> "email 或密碼不對，請再試一次（忘記密碼請找 LULU）。"
                     is Api.AuthResult.TooMany -> "試太多次了，請過幾分鐘再試。"
                     is Api.AuthResult.Failed -> "登入沒成功：${result.message}"
-                    else -> ""
                 }
-            }
-            runOnUiThread {
-                if (!alive()) return@runOnUiThread
-                loginButton.isEnabled = true
-                loginMessage.text = message
-                if (refreshed != null) setRefreshMessage(outcomeText(refreshed))
-                render()
+            } finally {
+                val msg = message
+                val out = refreshed
+                runOnUiThread {
+                    if (!alive()) return@runOnUiThread
+                    loginButton.isEnabled = true
+                    loginMessage.text = msg
+                    if (out != null) setRefreshMessage(outcomeText(out))
+                    render()
+                }
             }
         }
     }
@@ -186,30 +194,32 @@ class MainActivity : Activity() {
         refreshButton.isEnabled = false
         setRefreshMessage("更新中…")
         background {
-            val outcome = Refresher.refresh(applicationContext)
-            runOnUiThread {
-                if (!alive()) return@runOnUiThread
-                refreshButton.isEnabled = true
-                setRefreshMessage(outcomeText(outcome))
-                render()
+            var outcome: Refresher.Outcome? = null
+            try {
+                outcome = Refresher.refresh(applicationContext)
+            } finally {
+                val out = outcome
+                runOnUiThread {
+                    if (!alive()) return@runOnUiThread
+                    refreshButton.isEnabled = true
+                    setRefreshMessage(if (out == null) "更新沒成功：發生錯誤" else outcomeText(out))
+                    render()
+                }
             }
         }
     }
 
+    /* 登出：先清掉手機上的登入和客人資料、重畫小工具，再在背景通知雲端（沒網路也照樣登出；審查 #1229）。 */
     private fun doLogout() {
-        logoutButton.isEnabled = false
-        background {
-            val access = store.accessToken
-            if (access != null) Api.logout(access)
+        val access = synchronized(Session.lock) {
+            val a = store.accessToken
             store.clearLogin(Store.STATE_LOGGED_OUT)
-            WidgetRenderer.updateAll(applicationContext)
-            runOnUiThread {
-                if (!alive()) return@runOnUiThread
-                logoutButton.isEnabled = true
-                loginMessage.text = "已登出。"
-                setRefreshMessage("")
-                render()
-            }
+            a
         }
+        WidgetRenderer.updateAll(applicationContext)
+        loginMessage.text = "已登出。"
+        setRefreshMessage("")
+        render()
+        if (access != null) background { Api.logout(access) }
     }
 }

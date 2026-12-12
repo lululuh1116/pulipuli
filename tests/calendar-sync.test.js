@@ -18,14 +18,14 @@ function load(props) {
       deleteProperty: k => { delete store[k]; }
     }) },
     UrlFetchApp: { fetch: (url, opt) => { calls.push({ url, opt }); return ctx.__respond(url, opt); } },
-    __respond: () => ({ getResponseCode: () => 500, getContentText: () => '' })
+    __respond: () => ({ getResponseCode: () => 500, getContentText: () => '', getHeaders: () => ({}) })
   };
   vm.createContext(ctx);
   const src = fs.readFileSync(path.join(__dirname, '..', 'tools', 'google-calendar-sync.gs'), 'utf8');
   vm.runInContext(src + '\nthis.CONFIG=CONFIG;', ctx);
   return { ctx, store, calls };
 }
-const resp = (code, body) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(body) });
+const resp = (code, body, headers) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(body), getHeaders: () => headers || {} });
 
 const brands = [
   { id: 'b_main', payload: { id: 'b_main', name: 'Pulipuli.studio', updatedAt: 1 }, deleted: false },
@@ -46,6 +46,9 @@ test('三張表組成備份形狀：已刪品牌保留、店名放進 opts.store
   const { ctx } = load();
   const p = ctx.cloudToPayload(brands, stores, recs);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(p.brands.map(b => [b.id, !!b.deleted]))), [['b_main', false], ['b_ouo', false], ['b_old', true]]);
+  // payload 裡殘留的舊刪除標記，以資料表的刪除欄為準
+  const p2 = ctx.cloudToPayload([{ id: 'b_x', payload: { id: 'b_x', name: 'x', deleted: true }, deleted: false }], [], []);
+  assert.strictEqual(p2.brands[0].deleted, undefined);
   assert.strictEqual(p.data.b_main.opts.store.name, 'Pulipuli.studio');
   assert.strictEqual(p.data.b_ouo.records.length, 2);
   assert.strictEqual(p.data.b_old.records.length, 0);
@@ -96,17 +99,43 @@ test('登入：沒填密碼、密碼錯都丟錯', () => {
   assert.throws(() => ctx.cloudToken_(), /PP_PASSWORD/);
   ({ ctx } = load({ PP_PASSWORD: 'bad' }));
   ctx.__respond = () => resp(400, { error: 'invalid_grant' });
-  assert.throws(() => ctx.cloudToken_(), /登入失敗/);
+  assert.throws(() => ctx.cloudToken_(), /登入失敗（HTTP 400）/);
 });
 
-test('分頁：每頁 1000 筆，讀到不滿一頁就停；HTTP 錯誤就丟錯', () => {
-  const { ctx, calls } = load();
+test('登入：雲端暫時有問題（429／5xx）不丟掉 ppRefresh、不改用密碼', () => {
+  for (const code of [429, 500, 503]) {
+    const { ctx, store, calls } = load({ ppRefresh: 'keep', PP_PASSWORD: 'pw' });
+    ctx.__respond = () => resp(code, {});
+    assert.throws(() => ctx.cloudToken_(), new RegExp('暫時換不了登入憑證（HTTP ' + code + '）'));
+    assert.strictEqual(store.ppRefresh, 'keep');
+    assert.strictEqual(calls.length, 1);
+  }
+});
+
+test('分頁：照總筆數讀到齊；讀不齊、沒回總筆數、HTTP 錯誤都丟錯', () => {
+  let { ctx, calls } = load();
   let n = 0;
-  ctx.__respond = () => { n++; return resp(200, new Array(n === 1 ? 1000 : 3).fill({ x: 1 })); };
+  ctx.__respond = () => { n++; return resp(200, new Array(n === 1 ? 1000 : 3).fill({ x: 1 }), { 'Content-Range': (n === 1 ? '0-999' : '1000-1002') + '/1003' }); };
   assert.strictEqual(ctx.cloudGetAll_('t', 'records', 'select=x').length, 1003);
   assert.match(calls[0].url, /limit=1000&offset=0$/);
   assert.match(calls[1].url, /limit=1000&offset=1000$/);
   assert.strictEqual(calls[0].opt.headers.Authorization, 'Bearer t');
+  assert.strictEqual(calls[0].opt.headers.Prefer, 'count=exact');
+  // 雲端單次上限被調小（每頁只回 500）：照總筆數繼續讀，不會當成讀完
+  ({ ctx, calls } = load());
+  n = 0;
+  ctx.__respond = () => { n++; return resp(200, new Array(n < 3 ? 500 : 200).fill({ x: 1 }), { 'content-range': 'x/1200' }); };
+  assert.strictEqual(ctx.cloudGetAll_('t', 'records', 'select=x').length, 1200);
+  assert.deepStrictEqual(calls.map(c => c.url.match(/offset=(\d+)/)[1]), ['0', '500', '1000']);
+  // 總筆數對不上
+  ({ ctx } = load());
+  n = 0;
+  ctx.__respond = () => { n++; return resp(200, n === 1 ? [{ x: 1 }] : [], { 'Content-Range': '0-0/5' }); };
+  assert.throws(() => ctx.cloudGetAll_('t', 'records', 'select=x'), /只讀到 1／5 筆/);
+  ({ ctx } = load());
+  ctx.__respond = () => resp(200, [{ x: 1 }], {});
+  assert.throws(() => ctx.cloudGetAll_('t', 'records', 'select=x'), /沒有回總筆數/);
+  ({ ctx } = load());
   ctx.__respond = () => resp(401, {});
   assert.throws(() => ctx.cloudGetAll_('t', 'records', 'select=x'), /HTTP 401/);
 });

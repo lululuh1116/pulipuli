@@ -25,7 +25,8 @@ class BookingDetailActivity : Activity() {
         val id = intent.getStringExtra(EXTRA_ID) ?: ""
         val bk = cache?.bookings?.firstOrNull { it.brand == brandId && it.id == id }
         val brand = cache?.brands?.firstOrNull { it.id == brandId }
-        setContentView(build(bk, brand))
+        // 款式細節很長時整個小視窗可以捲（審查 #1229）
+        setContentView(android.widget.ScrollView(this).apply { addView(build(bk, brand)) })
     }
 
     private fun bg(color: Int, radius: Float) = GradientDrawable().apply { setColor(color); cornerRadius = radius * d }

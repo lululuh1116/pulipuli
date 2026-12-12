@@ -24,7 +24,7 @@
             <EditText android:id="@+id/password" android:layout_width="match_parent" android:layout_height="48dp"
                 android:layout_marginTop="10dp" android:paddingStart="12dp" android:paddingEnd="12dp" android:background="@drawable/app_input"
                 android:hint="密碼" android:textColorHint="@color/widget_sub" android:textColor="@color/widget_text" android:textSize="16sp"
-                android:inputType="textPassword" android:autofillHints="password" android:importantForAutofill="yes"
+                android:inputType="textPassword" android:autofillHints="password" android:importantForAutofill="yes" android:saveEnabled="false"
                 android:imeOptions="actionDone" android:singleLine="true" />
             <Button android:id="@+id/login_button" android:layout_width="match_parent" android:layout_height="46dp"
                 android:layout_marginTop="12dp" android:background="@drawable/app_btn" android:stateListAnimator="@null"

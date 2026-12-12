@@ -33,7 +33,12 @@ object Refresher {
             }
         }
         return try {
-            store.saveCache(Codec.buildCache(bodies[0], bodies[1], bodies[2], today).toString(), now)
+            val cache = Codec.buildCache(bodies[0], bodies[1], bodies[2], today).toString()
+            // 抓的途中按了登出：不要把客人資料寫回去（登出也在同一把鎖裡清）
+            synchronized(Session.lock) {
+                if (!store.loggedIn) return Outcome.LoginNeeded
+                store.saveCache(cache, now)
+            }
             Outcome.Ok
         } catch (e: Exception) {
             Outcome.Failed("雲端回的資料看不懂")

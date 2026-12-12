@@ -95,7 +95,7 @@ function cloudToPayload(brands, stores, recs) {
   const payload = { brands: [], data: {} };
   brands.forEach(b => {
     const p = Object.assign({}, b.payload || {}, { id: b.id });
-    if (b.deleted) p.deleted = true;
+    if (b.deleted) p.deleted = true; else delete p.deleted;   // 以資料表的刪除欄為準（payload 裡殘留的舊標記不算）
     payload.brands.push(p);
     payload.data[b.id] = { records: [], opts: {} };
   });
@@ -110,51 +110,78 @@ function cloudToPayload(brands, stores, recs) {
   return payload;
 }
 
-/* 分頁讀完一張表（雲端一次最多回 1000 筆） */
+/* 分頁讀完一張表（雲端一次最多回 1000 筆）。請雲端一起回總筆數（Content-Range），讀完核對：
+   就算雲端的單次上限被調得比 1000 小，也不會把「沒讀完」當成「讀完了」而把日曆上的預約刪掉。 */
 function cloudGetAll_(token, table, query) {
   const PAGE = 1000;
   const out = [];
-  for (let offset = 0; offset < 100000; offset += PAGE) {
+  let total = null;
+  for (let offset = 0, guard = 0; offset < 100000 && guard < 1000; offset = out.length, guard++) {
     const resp = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/rest/v1/' + table + '?' + query +
       '&limit=' + PAGE + '&offset=' + offset, {
       muteHttpExceptions: true,
-      headers: { apikey: CONFIG.SUPABASE_KEY, Authorization: 'Bearer ' + token }
+      headers: { apikey: CONFIG.SUPABASE_KEY, Authorization: 'Bearer ' + token, Prefer: 'count=exact' }
     });
-    if (resp.getResponseCode() !== 200) throw new Error('讀不到雲端資料庫（' + table + '），HTTP ' + resp.getResponseCode());
+    const code = resp.getResponseCode();
+    if (code !== 200 && code !== 206) throw new Error('讀不到雲端資料庫（' + table + '），HTTP ' + code);
     const rows = JSON.parse(resp.getContentText('UTF-8'));
     if (!Array.isArray(rows)) throw new Error('雲端資料庫回傳格式不對（' + table + '），這次不同步');
+    const m = /\/(\d+)\s*$/.exec(String(headerOf_(resp, 'Content-Range') || ''));
+    if (m) total = Number(m[1]);
     rows.forEach(x => out.push(x));
-    if (rows.length < PAGE) return out;
+    if (total !== null ? out.length >= total : rows.length < PAGE) break;
+    if (!rows.length) break;
   }
-  throw new Error('雲端資料庫（' + table + '）筆數超過上限，這次不同步');
+  if (total === null) throw new Error('雲端資料庫沒有回總筆數（' + table + '），這次不同步');
+  if (out.length !== total) throw new Error('雲端資料庫（' + table + '）只讀到 ' + out.length + '／' + total + ' 筆，這次不同步');
+  return out;
 }
 
-/* 換登入憑證：先用存著的 ppRefresh；失效才用 PP_PASSWORD 重新登入。密碼不寫進記錄。 */
+function headerOf_(resp, name) {
+  const h = resp.getHeaders() || {};
+  const k = Object.keys(h).filter(x => x.toLowerCase() === name.toLowerCase())[0];
+  return k ? h[k] : null;
+}
+
+/* 換登入憑證：先用存著的 ppRefresh；雲端明確說它失效才用 PP_PASSWORD 重新登入。
+   雲端暫時有問題（429、5xx、連不上）就這次不同步，不丟掉 ppRefresh、也不馬上改用密碼。密碼不寫進記錄。 */
 function cloudToken_() {
   const props = PropertiesService.getScriptProperties();
   const rt = props.getProperty('ppRefresh');
   if (rt) {
     const r = cloudAuth_('refresh_token', { refresh_token: rt });
-    if (r) { props.setProperty('ppRefresh', r.refresh_token); return r.access_token; }
+    if (r.ok) { props.setProperty('ppRefresh', r.refresh_token); return r.access_token; }
+    if (!r.rejected) throw new Error('雲端暫時換不了登入憑證（HTTP ' + r.code + '），這次不同步');
     props.deleteProperty('ppRefresh');
   }
   const pw = props.getProperty('PP_PASSWORD');
   if (!pw) throw new Error('還沒在「指令碼屬性」填 PP_PASSWORD（日曆帳號的密碼）');
   const r = cloudAuth_('password', { email: CONFIG.CLOUD_EMAIL, password: pw });
-  if (!r) throw new Error('日曆帳號登入失敗：檢查 PP_PASSWORD 是不是跟帳號密碼一樣');
-  props.setProperty('ppRefresh', r.refresh_token);
-  return r.access_token;
+  if (r.ok) { props.setProperty('ppRefresh', r.refresh_token); return r.access_token; }
+  if (r.rejected) throw new Error('日曆帳號登入失敗（HTTP ' + r.code + '）：檢查 PP_PASSWORD 是不是跟帳號密碼一樣');
+  throw new Error('雲端暫時不能登入（HTTP ' + r.code + '），這次不同步');
 }
 
+/* 回 {ok, access_token, refresh_token} 或 {ok:false, rejected, code}。rejected＝雲端明確拒絕（400／401／403）。 */
 function cloudAuth_(grant, body) {
-  const resp = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/auth/v1/token?grant_type=' + grant, {
-    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-    headers: { apikey: CONFIG.SUPABASE_KEY },
-    payload: JSON.stringify(body)
-  });
-  if (resp.getResponseCode() !== 200) return null;
-  const j = JSON.parse(resp.getContentText('UTF-8'));
-  return (j && j.access_token && j.refresh_token) ? j : null;
+  let resp;
+  try {
+    resp = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/auth/v1/token?grant_type=' + grant, {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { apikey: CONFIG.SUPABASE_KEY },
+      payload: JSON.stringify(body)
+    });
+  } catch (e) {
+    return { ok: false, rejected: false, code: '連不上' };
+  }
+  const code = resp.getResponseCode();
+  if (code === 200) {
+    let j = null;
+    try { j = JSON.parse(resp.getContentText('UTF-8')); } catch (e) { j = null; }
+    if (j && j.access_token && j.refresh_token) return { ok: true, access_token: j.access_token, refresh_token: j.refresh_token };
+    return { ok: false, rejected: false, code: code };
+  }
+  return { ok: false, rejected: code === 400 || code === 401 || code === 403, code: code };
 }
 
 function getCalendar_() {

@@ -90,7 +90,7 @@ class Store(context: Context) {
     fun clearLogin(state: String) {
         prefs.edit()
             .remove(K_ACCESS).remove(K_REFRESH).remove(K_ACCESS_EXP).remove(K_ROLE)
-            .remove(K_CACHE).remove(K_FETCHED_AT).remove(K_LAST_ERROR).remove(K_LAST_ATTEMPT_AT)
+            .remove(K_CACHE).remove(K_FETCHED_AT).remove(K_LAST_ERROR).remove(K_LAST_ATTEMPT_AT).remove(K_PENDING)
             .putString(K_LOGIN_STATE, state)
             .commit()
     }
@@ -111,6 +111,15 @@ class Store(context: Context) {
     fun saveBgTransparency(value: Int) {
         prefs.edit().putInt(K_BG_TRANSPARENCY, value.coerceIn(0, 100)).commit()
     }
+
+    /* 按了「存」、還不知道雲端有沒有寫進去的那一筆（有客人名字，加密）。
+       內容：{recordId, mutationId, brandId, payload, at}。確定結果（成功、確定沒寫進去）才清掉；
+       小視窗關掉、手機重開機都還在，下次打開小視窗會先問要「再送一次」（同一個 mutationId，雲端只會寫一次）或「放棄」。 */
+    val pendingJson: String? get() = Crypto.decrypt(prefs.getString(K_PENDING, null))
+
+    fun savePending(json: String) { prefs.edit().putString(K_PENDING, Crypto.encrypt(json)).commit() }
+
+    fun clearPending() { prefs.edit().remove(K_PENDING).commit() }
 
     /* 新增預約小視窗記住上次用的管道（下次預設選它）。 */
     var lastChannel: String
@@ -133,6 +142,7 @@ class Store(context: Context) {
         private const val K_LAST_ATTEMPT_AT = "last_attempt_at"
         private const val K_BG_TRANSPARENCY = "bg_transparency"
         private const val K_LAST_CHANNEL = "last_channel"
+        private const val K_PENDING = "pending_enc"
         const val DEFAULT_BG_TRANSPARENCY = 5
     }
 }
