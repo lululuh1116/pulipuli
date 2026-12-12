@@ -47,9 +47,20 @@ function device(snapshot, role = 'owner') {
       const i = d.records.findIndex(r => r.id === e.id);
       if (i >= 0) d.records[i] = e.payload; else d.records.push(e.payload);
     },
+    /* 模擬 App 的 adapter.apply：寫進本機（可用 transform 模擬白名單驗證改了內容），回傳實際寫入的內容 */
+    transform: null,
+    write(items, remove) {
+      const written = {};
+      items.forEach(e => { const pl = dev.transform ? dev.transform(e.payload) : e.payload; dev.applyEnt(Object.assign({}, e, { payload: pl })); written[e.key] = pl; });
+      (remove || []).forEach(r => {
+        if (r.kind === 'brand') dev.snap.brands = dev.snap.brands.filter(b => b.id !== r.id);
+        else if (r.kind === 'record' && dev.snap.data[r.brandId]) dev.snap.data[r.brandId].records = dev.snap.data[r.brandId].records.filter(x => x.id !== r.id);
+      });
+      C.commitApplied(st, items, written);
+    },
     pull(server) {
-      const p = C.planPull(st, dev.local(), server.cloud(), role);
-      p.apply.forEach(dev.applyEnt);
+      const p = C.planPull(st, dev.local(), server.cloud(), role, newId);
+      dev.write(p.apply, p.remove);
       st.lastPull = Date.now();     /* App 的 syncCycle 也是抓完就記 */
       return p;
     },
@@ -148,7 +159,7 @@ test('兩台同時改同一筆 → 衝突，其他資料照常送；選完才送
   assert.equal(srv.rows[C.keyOf('record', 'b1', 'r2')].payload.amount, 333);
   assert.equal(srv.rows[key].payload.amount, 1111);   /* 衝突那筆還沒送 */
   /* 選「留這台的」 */
-  C.resolveConflict(b.st, key, 'local', newId);
+  assert.equal(C.resolveConflict(b.st, key, 'local', newId), null);
   b.sync(srv);
   assert.equal(srv.rows[key].payload.amount, 2222);
   a.sync(srv);
@@ -162,7 +173,7 @@ test('衝突選「留雲端的」：本機改成雲端版本，不送出', () =>
   b.rec('b1', 'r1').amount = 2222; b.sync(srv);
   const key = C.keyOf('record', 'b1', 'r1');
   const ent = C.resolveConflict(b.st, key, 'cloud', newId);
-  b.applyEnt(ent);
+  b.write([ent]);
   assert.equal(b.rec('b1', 'r1').amount, 1111);
   b.sync(srv);
   assert.equal(srv.rows[key].payload.amount, 1111);
@@ -245,4 +256,68 @@ test('新手機第一次對齊：雲端為準、自動建的空白品牌不送�
   const p2 = C.planPull(stale.st, stale.local(), srv.cloud(), 'owner');
   assert.equal(p2.overwritten, 1);
   assert.equal(Object.keys(stale.st.conflicts).length, 0);
+});
+
+test('回覆遺失後又改：抓資料時就認出雲端那版是自己的，不判衝突、不蓋掉本機', () => {
+  const srv = fakeServer(); const a = device(base()); a.sync(srv);
+  a.rec('b1', 'r1').amount = 900;
+  const [s1] = C.planPush(a.st, a.local(), newId);
+  srv.apply(s1);                                  /* 雲端寫了，手機沒收到回覆 */
+  a.rec('b1', 'r1').amount = 1000;                /* 連網前又改 */
+  const p = a.pull(srv);
+  assert.equal(p.newConflicts, 0);
+  assert.equal(a.rec('b1', 'r1').amount, 1000);
+  a.push(srv);
+  assert.equal(srv.rows[s1.key].payload.amount, 1000);
+});
+
+test('回覆遺失後改回原值：送出的是原值，不會被雲端那版蓋掉', () => {
+  const srv = fakeServer(); const a = device(base()); a.sync(srv);
+  a.rec('b1', 'r1').amount = 900;
+  const [s1] = C.planPush(a.st, a.local(), newId);
+  srv.apply(s1);
+  a.rec('b1', 'r1').amount = 800;                 /* 改回原本的 */
+  a.sync(srv);
+  assert.equal(a.rec('b1', 'r1').amount, 800);
+  assert.equal(srv.rows[s1.key].payload.amount, 800);
+});
+
+test('白名單驗證改了內容：記本機實際內容，不會把驗證後的版本當成修改送上去', () => {
+  const srv = fakeServer(); const a = device(base()); a.sync(srv);
+  const b = device({ brands: [], data: {} });
+  b.transform = pl => Object.assign({}, pl, { note: pl.note || '' });   /* 像 sanitize 補預設值 */
+  b.sync(srv);
+  assert.equal(C.planPush(b.st, b.local(), newId).length, 0);
+});
+
+test('寫入失敗（被拒收）的那筆不記對齊，也不會送出舊資料蓋雲端', () => {
+  const srv = fakeServer(); const a = device(base()); a.sync(srv);
+  const b = device(base()); b.sync(srv);
+  a.rec('b1', 'r1').amount = 1234; a.sync(srv);
+  const p = C.planPull(b.st, b.local(), srv.cloud(), 'owner', newId);
+  C.commitApplied(b.st, p.apply, {});            /* 全部沒寫進去 */
+  assert.equal(C.planPush(b.st, b.local(), newId).length, 0);
+  assert.equal(srv.rows[C.keyOf('record', 'b1', 'r1')].payload.amount, 1234);
+});
+
+test('唯讀帳號：本機改的就算雲端沒變也會蓋回；本機多出來的拿掉', () => {
+  const srv = fakeServer(); const a = device(base()); a.sync(srv);
+  const v = device({ brands: [], data: {} }, 'viewer'); v.sync(srv);
+  v.rec('b1', 'r1').amount = 5;
+  v.snap.data.b1.records.push({ id: 'extra', type: 'income', amount: 1 });
+  v.sync(srv);
+  assert.equal(v.rec('b1', 'r1').amount, 800);
+  assert.equal(v.rec('b1', 'extra'), undefined);
+});
+
+test('品牌在別台被刪：這個品牌底下的排隊、衝突、對齊狀態一起清掉', () => {
+  const srv = fakeServer(); const a = device(base()); a.sync(srv);
+  const b = device(base()); b.sync(srv);
+  b.rec('b1', 'r1').amount = 1;
+  C.planPush(b.st, b.local(), newId);            /* 排進待送出，還沒送 */
+  a.snap.brands[0] = Object.assign({}, a.snap.brands[0], { deleted: true }); a.sync(srv);
+  const p = C.planPull(b.st, b.local(), srv.cloud(), 'owner', newId);
+  b.write(p.apply);
+  assert.ok(!Object.keys(b.st.outbox).some(k => k.includes('|b1|') && !k.startsWith('brand')));
+  assert.ok(!Object.keys(b.st.shadow).some(k => k.startsWith('record|b1|')));
 });

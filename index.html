@@ -815,7 +815,8 @@ function saveBrandsLocal(){
   cloudKick();
 }
 /* 本機有存檔就請雲端同步排一輪（沒啟用雲端時什麼都不做） */
-function cloudKick(){if(window.PPCloud&&PPCloud.enabled)PPCloud.schedule();}
+let applyingCloud=false;   /* 正在把雲端資料寫回本機：這時的存檔不用再排一輪同步 */
+function cloudKick(){if(!applyingCloud&&window.PPCloud&&PPCloud.enabled)PPCloud.schedule();}
 function saveBrands(){saveBrandsLocal();scheduleSync();}
 function aliveBrands(){return brands.filter(b=>!b.deleted);}
 function brandName(id){
@@ -4046,64 +4047,92 @@ function cloudAdapter(){
   return {
     /* 本機全部資料（同匯出 JSON 的格式）：品牌含已刪除的，資料只含還在用的品牌 */
     snapshot:()=>({brands:brands,data:collectAll()}),
-    /* 把雲端抓回來的資料寫進本機（直接取代，不用 updatedAt 比新舊，判斷已經在雲端版本做過） */
-    apply:(list,dropBrands)=>{
-      /* 新手機自動建的空白品牌（雲端沒有）：先拿掉，畫面改用雲端的品牌 */
-      (dropBrands||[]).forEach(id=>{
-        brands=brands.filter(b=>b.id!==id);
-        [K_REC(id),K_OPT(id),K_THEME(id),K_SCHEDBG(id)].forEach(k=>localStorage.removeItem(k));
-      });
-      const byBrand={};
-      list.forEach(e=>{
-        if(e.kind==='brand'){
-          const i=brands.findIndex(b=>b.id===e.id);
-          /* 雲端來的資料跟匯入 JSON 一樣先過白名單驗證（sanitizePayload），不直接相信 */
-          const nb=(sanitizePayload({brands:[e.payload],data:{}}).brands||[])[0];
-          if(!nb||nb.id!==e.id)return;
-          if(nb.deleted&&!(i>=0&&brands[i].deleted)){
-            rescueDeletedBrand(nb);
-            [K_REC(nb.id),K_OPT(nb.id),K_THEME(nb.id),K_SCHEDBG(nb.id)].forEach(k=>localStorage.removeItem(k));
-          }
-          if(i>=0)brands[i]=nb; else brands.push(nb);
-          return;
-        }
-        (byBrand[e.brandId]=byBrand[e.brandId]||[]).push(e);
-      });
-      Object.keys(byBrand).forEach(bid=>{
-        const b=brands.find(x=>x.id===bid);
-        if(!b||b.deleted)return;
-        const isCur=(bid===curBrand);
-        let recs=isCur?records:loadJSON(K_REC(bid),[]);
-        if(!Array.isArray(recs))recs=[];
-        let recChanged=false;
-        byBrand[bid].forEach(e=>{
-          if(e.kind==='options'){
-            const o=sanitizeOpts(e.payload);
-            if(!o)return;
-            if(isCur){opts=o;ensureSched();loadThemeObj();applyTheme();}
-            try{localStorage.setItem(K_OPT(bid),JSON.stringify(o));}catch(err){markSave('opt',false);}
+    /* 正在填記帳、預約等畫面時，先不抓雲端資料（設定頁除外，雲端按鈕在那裡） */
+    busy:()=>!!document.querySelector('.sheet.show:not(#setSheet)'),
+    /* 雲端資料寫回本機之後：店家帳號有設 Gist，就排一次備份 */
+    afterPull:()=>{if(PPCloud.gistMode()==='backup'&&syncCfg.token)scheduleSync();},
+    /* 把雲端抓回來的資料寫進本機（直接取代，不用 updatedAt 比新舊，判斷已經在雲端版本做過）。
+       回傳 written：每一筆實際寫進本機的內容（先過白名單驗證；被拒收的不在裡面）；failed：儲存空間不足 */
+    apply:(list,extra)=>{
+      extra=extra||{};
+      const written={};
+      let failed=false;
+      applyingCloud=true;
+      try{
+        /* 新手機自動建的空白品牌（雲端沒有）：先拿掉，畫面改用雲端的品牌 */
+        (extra.dropBrands||[]).forEach(id=>{
+          brands=brands.filter(b=>b.id!==id);
+          [K_REC(id),K_OPT(id),K_THEME(id),K_SCHEDBG(id)].forEach(k=>localStorage.removeItem(k));
+        });
+        const byBrand={};
+        list.forEach(e=>{
+          if(e.kind==='brand'){
+            const i=brands.findIndex(b=>b.id===e.id);
+            /* 雲端來的資料跟匯入 JSON 一樣先過白名單驗證（sanitizePayload），不直接相信 */
+            const nb=(sanitizePayload({brands:[e.payload],data:{}}).brands||[])[0];
+            if(!nb||nb.id!==e.id)return;
+            if(nb.deleted&&!(i>=0&&brands[i].deleted)){
+              rescueDeletedBrand(nb);
+              [K_REC(nb.id),K_OPT(nb.id),K_THEME(nb.id),K_SCHEDBG(nb.id)].forEach(k=>localStorage.removeItem(k));
+            }
+            if(i>=0)brands[i]=nb; else brands.push(nb);
+            written[e.key]=nb;
             return;
           }
-          const rec=sanitizeRecord(e.payload);
-          if(!rec||rec.id!==e.id)return;
-          const i=recs.findIndex(r=>r&&r.id===e.id);
-          if(i>=0)recs[i]=rec; else recs.push(rec);
-          recChanged=true;
+          (byBrand[e.brandId]=byBrand[e.brandId]||{items:[],remove:[]}).items.push(e);
         });
-        if(recChanged){
-          if(isCur)records=recs;
-          try{localStorage.setItem(K_REC(bid),JSON.stringify(recs));}catch(err){markSave('rec',false);}
+        /* 唯讀帳號：本機多出來、雲端沒有的拿掉 */
+        (extra.remove||[]).forEach(r=>{
+          if(r.kind==='brand'){brands=brands.filter(b=>b.id!==r.id);[K_REC(r.id),K_OPT(r.id),K_THEME(r.id),K_SCHEDBG(r.id)].forEach(k=>localStorage.removeItem(k));}
+          else if(r.kind==='record')(byBrand[r.brandId]=byBrand[r.brandId]||{items:[],remove:[]}).remove.push(r.id);
+        });
+        Object.keys(byBrand).forEach(bid=>{
+          const b=brands.find(x=>x.id===bid);
+          if(!b||b.deleted)return;
+          const isCur=(bid===curBrand);
+          let recs=isCur?records:loadJSON(K_REC(bid),[]);
+          if(!Array.isArray(recs))recs=[];
+          let recChanged=false;
+          const recWritten={};
+          byBrand[bid].items.forEach(e=>{
+            if(e.kind==='options'){
+              const o=sanitizeOpts(e.payload);
+              if(!o)return;
+              try{localStorage.setItem(K_OPT(bid),JSON.stringify(o));}catch(err){failed=true;markSave('opt',false);return;}
+              if(isCur){opts=o;ensureSched();loadThemeObj();applyTheme();}
+              written[e.key]=o;
+              return;
+            }
+            const rec=sanitizeRecord(e.payload);
+            if(!rec||rec.id!==e.id)return;
+            const i=recs.findIndex(r=>r&&r.id===e.id);
+            if(i>=0)recs[i]=rec; else recs.push(rec);
+            recWritten[e.key]=rec;
+            recChanged=true;
+          });
+          const rm=byBrand[bid].remove;
+          if(rm.length){recs=recs.filter(r=>!(r&&rm.indexOf(r.id)>=0));recChanged=true;}
+          if(recChanged){
+            try{
+              localStorage.setItem(K_REC(bid),JSON.stringify(recs));
+              if(isCur)records=recs;
+              Object.assign(written,recWritten);
+            }catch(err){failed=true;markSave('rec',false);if(isCur)records=loadJSON(K_REC(),[]);}
+          }
+        });
+        /* 目前的品牌被拿掉了：安靜地換到雲端的第一個品牌（不跳「已在其他裝置刪除」） */
+        if(!brands.some(b=>b.id===curBrand)){
+          const a=aliveBrands();
+          if(a.length){curBrand=a[0].id;localStorage.setItem(LS_CURB,curBrand);loadBrandData();}
         }
-      });
-      /* 目前的品牌是被拿掉的空白品牌：安靜地換到雲端的第一個品牌（不跳「已在其他裝置刪除」） */
-      if((dropBrands||[]).indexOf(curBrand)>=0){
-        const a=aliveBrands();
-        if(a.length){curBrand=a[0].id;localStorage.setItem(LS_CURB,curBrand);loadBrandData();}
-      }
-      saveBrandsLocal();
-      ensureCurBrand();
-      go(curPage);
+        saveBrandsLocal();
+        ensureCurBrand();
+        go(curPage);
+      }finally{applyingCloud=false;}
+      return {written:written,failed:failed};
     },
+    /* 手動比對用：兩邊都先過白名單驗證再比 */
+    normalize:(kind,p)=>kind==='brand'?((sanitizePayload({brands:[p],data:{}}).brands||[])[0]||null):kind==='options'?sanitizeOpts(p):sanitizeRecord(p),
     notify:text=>addNotice(text),
     download:(text,name)=>downloadText(text,name)
   };
@@ -4112,6 +4141,8 @@ const CLOUD_DOT={synced:'ok',queued:'busy',error:'err',local:''};
 if(window.PPCloud&&PPCloud.enabled){
   PPCloud.onStatus(st=>{
     if(PPCloud.signedIn())$('#syncDot').className='sync-dot '+(CLOUD_DOT[st.kind]||'');
+    else if(syncCfg.token&&syncCfg.last)$('#syncDot').className='sync-dot ok';
+    else $('#syncDot').className='sync-dot';
     const el=document.getElementById('cloudStatus');
     if(el)el.textContent=({synced:'🟢 ',queued:'🟡 ',error:'🔴 ',local:'⚪️ '}[st.kind]||'')+st.text;
     const cf=document.getElementById('cloudConflicts');
@@ -4253,7 +4284,11 @@ function buildCloudCard(body){
     if(p1.value.length<8){toast('新密碼至少 8 個字');return;}
     if(p1.value!==p2.value){toast('兩次輸入的密碼不一樣');return;}
     pOk.disabled=true;
-    try{await PPCloud.changePassword(p1.value,loC.checked);p1.value='';p2.value='';pwBox.style.display='none';toast('密碼已更新');}
+    try{
+      const r=await PPCloud.changePassword(p1.value,loC.checked);
+      p1.value='';p2.value='';pwBox.style.display='none';
+      toast(loC.checked&&!r.othersSignedOut?'密碼已更新，但登出其他裝置沒有成功，請再按一次':'密碼已更新');
+    }
     catch(e){toast('改密碼失敗：'+(e.message||''));}
     finally{pOk.disabled=false;}
   };
@@ -4267,7 +4302,7 @@ function buildCloudCard(body){
 function buildSyncTab(body){
   if(window.PPCloud&&PPCloud.enabled)buildCloudCard(body);
   const card=document.createElement('div'); card.className='blk';
-  card.innerHTML='<div class="blk-t">☁️ '+((window.PPCloud&&PPCloud.isActive())?'Gist 備份（只上傳，不從這裡讀資料）':'雲端同步（GitHub Gist）')+'</div>'+
+  card.innerHTML='<div class="blk-t">☁️ '+((window.PPCloud&&PPCloud.enabled&&PPCloud.gistMode()==='backup')?'Gist 備份（只上傳，不從這裡讀資料）':'雲端同步（GitHub Gist）')+'</div>'+
     '<div class="note-mini" style="margin:0 0 6px">到 GitHub → Settings → Developer settings → Personal access tokens 建立 classic token，只勾選 <b>gist</b> 權限，貼到下方即可。權杖只儲存在這台裝置的瀏覽器，所有品牌共用同一份雲端備份。</div>';
 
   const f1=document.createElement('div'); f1.className='field';
@@ -4747,8 +4782,11 @@ async function syncNow(manual){
   /* 這台裝置上次「成功對到」的雲端備份；舊版沒有這個欄位，但同步過的就當作已對到目前的 gistId */
   const prevGist=syncCfg.syncedGist||((syncCfg.last>0)?(syncCfg.gistId||''):'');
   setSyncUI('busy','同步中…');
-  /* 雲端資料庫啟用中：Gist 只當備份，只上傳、不下載合併（資料以雲端資料庫為準） */
-  const cloudOn=!!(window.PPCloud&&PPCloud.isActive());
+  /* 雲端資料庫：店家帳號搬上雲端之後，Gist 只當備份，只上傳、不下載合併（就算雲端登出或過期也一樣）；
+     唯讀帳號完全不碰 Gist */
+  const gmode=(window.PPCloud&&PPCloud.enabled)?PPCloud.gistMode():'normal';
+  if(gmode==='off'){syncing=false;if(manual)toast('唯讀帳號不使用 Gist 備份');refreshSyncStatus();return;}
+  const cloudOn=(gmode==='backup');
   try{
     let remote=null;
     let remoteStamp=null; /* [NEW] 下載當下的雲端版本時間戳，上傳前用來偵測是否被別台裝置搶先更新 */
@@ -4879,7 +4917,8 @@ window.addEventListener('storage',e=>{
 applyTheme();
 renderCal();
 if(window.PPCloud&&PPCloud.enabled)PPCloud.init(cloudAdapter());
-if(syncCfg.token)syncNow(false);
+/* 已經用雲端的話，開 App 時先不備份 Gist（這時本機還沒抓雲端最新資料）；雲端抓到新資料或有修改時才備份 */
+if(syncCfg.token&&!(window.PPCloud&&PPCloud.enabled&&PPCloud.gistMode()!=='normal'))syncNow(false);
 else refreshSyncStatus();
 
 </script>

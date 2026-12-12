@@ -153,8 +153,11 @@ README.md                     本文件
 - 寫入只走資料庫函式 `apply_mutation`：版本號不符就不寫，回傳衝突和雲端目前內容；同一個 mutation_id 重送只回傳上次結果。網頁角色不能直接寫任何資料表。
 - 兩邊都改過：放進 `pp_cloud_state.conflicts`，在設定頁讓使用者選；沒選之前這筆不送，其他照常。
 - 這台第一次跟雲端對齊：雲端有的一律以雲端為準（不同的部分先下載本機備份檔）；新手機自動建的空白品牌不送上雲端。
-- 唯讀帳號（viewer）：只抓不送。
-- 雲端啟用時（登入、是成員、已搬過資料），`syncNow()` 只上傳 Gist 備份，不下載合併。
+- 唯讀帳號（viewer）：只抓不送；本機內容跟雲端不同就用雲端的，本機多出來的拿掉。
+- 寫回本機前先過白名單驗證；對齊狀態記的是本機實際寫入內容的雜湊，驗證補了預設值也不會被當成修改送回雲端。手動比對時兩邊都先過驗證再比。
+- 多分頁：每輪同步、換 token 前都重讀 localStorage，瀏覽器支援時用 navigator.locks 讓同一時間只有一個分頁在同步或換 token。
+- 正在填記帳、預約等畫面時，背景同步先不抓資料。
+- Gist：店家帳號搬上雲端之後（就算之後登出或過期），`syncNow()` 只上傳 Gist 備份、不下載合併；開 App 時不先備份，等抓到雲端新資料或有修改才備份。唯讀帳號不碰 Gist。
 - 刪除標記永久保留：`purgeDeleted()`、`purgeBrands()` 已改成不清除。
 - 啟用步驟（Claude 用連接器做，改資料結構要 LULU 先同意）：開 Supabase 專案 → 套 `supabase/migrations/` → 後台建帳號（不開放註冊）→ `insert into public.stores` 和 `private.members` → 在 `cloud.js` 的 CONFIG 填專案網址和公開金鑰（publishable key）。
 
@@ -171,7 +174,7 @@ README.md                     本文件
 ```bash
 node --test tests/cloud.test.js          # 同步規則
 node tests/e2e/cloud-e2e.js              # 瀏覽器整合（需要 playwright、chromium）
-bash supabase/tests/run-local.sh         # 資料庫權限（需要 PostgreSQL 15 以上；不能用 root 跑 initdb）
+bash supabase/tests/run-local.sh         # 資料庫權限＋兩條連線同時寫（需要 PostgreSQL 15 以上；不能用 root 跑 initdb）
 ```
 
 ### 怎麼在本機測（Playwright）

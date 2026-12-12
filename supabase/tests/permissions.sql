@@ -85,6 +85,16 @@ end $$;
 select pg_temp.expect_error($q$select public.apply_mutation('record','b1','r9','{"id":"r8"}',0,gen_random_uuid())$q$, 'payload_id_mismatch%');
 select pg_temp.expect_error($q$select public.apply_mutation('options','b1','b2','{}',0,gen_random_uuid())$q$, 'bad_id%');
 select pg_temp.expect_error($q$select public.apply_mutation('nope','b1','b1','{}',0,gen_random_uuid())$q$, 'bad_kind%');
+select pg_temp.expect_error($q$select public.apply_mutation(null,'b1','r7','{"id":"r7"}',0,gen_random_uuid())$q$, 'bad_kind%');
+select pg_temp.eq((select count(*) from public.records where id = 'r7'), 0::bigint, 'kind 是 null 不能寫入');
+select pg_temp.expect_error($q$select public.apply_mutation('record','b1','r7','{"id":"r7"}',null,gen_random_uuid())$q$, 'bad_args%');
+select pg_temp.expect_error($q$select public.apply_mutation('record','b1','r7','{"id":"r7"}',0,null)$q$, 'bad_args%');
+select pg_temp.expect_error($q$select public.apply_mutation('record',null,'r7','{"id":"r7"}',0,gen_random_uuid())$q$, 'bad_id%');
+-- 雲端沒有這筆、卻送非 0 的 base → 衝突，current 是 null
+select pg_temp.eq((public.apply_mutation('record','b1','r8','{"id":"r8","type":"income"}',5,gen_random_uuid())->>'status'), 'conflict', '找不到列＋非 0 base');
+select pg_temp.eq((select count(*) from public.records where id = 'r8'), 0::bigint, '找不到列＋非 0 base 不寫入');
+-- 同一個 mutation_id 配不同內容 → 拒絕
+select pg_temp.expect_error($q$select public.apply_mutation('brand','b1','b1','{"id":"b1","name":"換內容"}',0,'a0000000-0000-0000-0000-000000000001')$q$, 'mutation_id_reused%');
 select pg_temp.expect_error($q$select public.apply_mutation('record','b1','r1','[]',0,gen_random_uuid())$q$, 'bad_payload%');
 -- 紀錄：新增、刪除標記、刪除後用舊 base 改 → 衝突（刪除優先）
 do $$
@@ -162,7 +172,21 @@ insert into private.members values ('30000000-0000-0000-0000-000000000003', '000
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000e';
 -- 資料裡有不存在的品牌 → 整批失敗
-select pg_temp.expect_error($q$select public.import_snapshot('{"brands":[{"id":"bA","name":"A"}],"data":{"bZ":{"records":[{"id":"x","type":"income"}],"opts":{}}}}')$q$, '%violates foreign key%');
+select pg_temp.expect_error($q$select public.import_snapshot('{"brands":[{"id":"bA","name":"A"}],"data":{"bZ":{"records":[{"id":"x","type":"income"}],"opts":{}}}}')$q$, 'data_brand_missing%');
+select pg_temp.expect_error($q$select public.import_snapshot('{"brands":[{"id":"bA","name":"A"}],"data":{"bZ":{"records":[]}}}')$q$, 'data_brand_missing%');
+-- 不完整或型別不對的快照一律失敗，不能被當成空快照「成功」
+select pg_temp.expect_error($q$select public.import_snapshot('{}')$q$, 'bad_snapshot%');
+select pg_temp.expect_error($q$select public.import_snapshot('null')$q$, 'bad_snapshot%');
+select pg_temp.expect_error($q$select public.import_snapshot(null)$q$, 'bad_snapshot%');
+select pg_temp.expect_error($q$select public.import_snapshot('[]')$q$, 'bad_snapshot%');
+select pg_temp.expect_error($q$select public.import_snapshot('{"brands":[{"id":"bA"}]}')$q$, 'bad_snapshot%');
+select pg_temp.expect_error($q$select public.import_snapshot('{"data":{}}')$q$, 'bad_snapshot%');
+select pg_temp.expect_error($q$select public.import_snapshot('{"brands":[],"data":{}}')$q$, 'empty_snapshot%');
+select pg_temp.expect_error($q$select public.import_snapshot('{"brands":[{"id":"bA"}],"data":{"bA":{"records":{"x":1}}}}')$q$, 'bad_data%');
+select pg_temp.expect_error($q$select public.import_snapshot('{"brands":[{"id":"bA"}],"data":{"bA":{"opts":{}}}}')$q$, 'bad_data%');
+select pg_temp.expect_error($q$select public.import_snapshot('{"brands":[{"id":"bA"}],"data":{"bA":{"records":[],"opts":[1]}}}')$q$, 'bad_data%');
+select pg_temp.expect_error($q$select public.import_snapshot('{"brands":[{"id":"bA"}],"data":{"bA":{"records":[5]}}}')$q$, 'bad_record%');
+select pg_temp.eq((public.my_membership()->>'imported')::boolean, false, '失敗的匯入不能設已匯入');
 select pg_temp.eq((select count(*) from public.brands), 0::bigint, '失敗後沒有殘留');
 -- 重複 id → 整批失敗
 select pg_temp.expect_error($q$select public.import_snapshot('{"brands":[{"id":"bA"}],"data":{"bA":{"records":[{"id":"x"},{"id":"x"}]}}}')$q$, '%duplicate key%');
@@ -183,7 +207,40 @@ end $$;
 select pg_temp.expect_error($q$select public.import_snapshot('{"brands":[],"data":{}}')$q$, 'already_imported%');
 rollback;
 
--- ===== 7. 函式執行權 =====
+-- ===== 7. 登入了但 JWT 沒有使用者 id =====
+begin;
+set local role authenticated;
+select pg_temp.expect_error($q$select public.apply_mutation('brand','b1','b1','{"id":"b1"}',0,gen_random_uuid())$q$, 'not_signed_in%');
+select pg_temp.expect_error('select public.my_membership()', 'not_signed_in%');
+select pg_temp.eq((select count(*) from public.records), 0::bigint, '沒有 sub 讀不到');
+rollback;
+
+-- ===== 8. 讀取矩陣：四張表 × 沒登入／非成員／跨店 =====
+do $$
+declare t text; n bigint;
+begin
+  foreach t in array array['stores', 'brands', 'brand_options', 'records'] loop
+    -- 沒登入：連查都不行
+    begin
+      set local role anon;
+      execute format('select count(*) from public.%I', t) into n;
+      raise exception 'anon 讀得到 %', t;
+    exception when insufficient_privilege then null;
+    end;
+    reset role;
+  end loop;
+end $$;
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select pg_temp.eq((select count(*) from public.brands) + (select count(*) from public.brand_options) + (select count(*) from public.records) + (select count(*) from public.stores), 0::bigint, '非成員四張表都是 0');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+select pg_temp.eq((select count(*) from public.brands b where b.store_id <> '20000000-0000-0000-0000-000000000002')
+  + (select count(*) from public.brand_options o where o.store_id <> '20000000-0000-0000-0000-000000000002')
+  + (select count(*) from public.records r where r.store_id <> '20000000-0000-0000-0000-000000000002'), 0::bigint, '跨店四張表都看不到別家');
+rollback;
+
+-- ===== 9. 函式執行權 =====
 do $$
 declare f text;
 begin
@@ -193,6 +250,21 @@ begin
   end loop;
   if has_function_privilege('authenticated', 'private.owner_store()', 'execute') then raise exception 'owner_store 不該開放'; end if;
   if has_function_privilege('anon', 'private.is_member(uuid)', 'execute') then raise exception 'anon 不該能執行 is_member'; end if;
+  if has_schema_privilege('anon', 'private', 'usage') then raise exception 'anon 不該能用 private schema'; end if;
+  if has_schema_privilege('authenticated', 'private', 'create') then raise exception 'authenticated 不該能在 private 建東西'; end if;
+  foreach f in array array['private.members', 'private.applied_mutations'] loop
+    if has_table_privilege('authenticated', f, 'select') or has_table_privilege('authenticated', f, 'insert')
+       or has_table_privilege('anon', f, 'select') then raise exception '網頁角色不該碰 %', f; end if;
+  end loop;
+  if has_sequence_privilege('authenticated', 'private.revision_seq', 'usage') or has_sequence_privilege('anon', 'private.revision_seq', 'usage') then
+    raise exception '網頁角色不該能用版本號序列';
+  end if;
+  -- SECURITY DEFINER 函式都要固定 search_path（防止日後改 migration 時漏掉）
+  if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+             where n.nspname in ('public', 'private') and p.prosecdef
+               and not coalesce(p.proconfig, '{}') @> array['search_path=""']) then
+    raise exception '有 SECURITY DEFINER 函式沒固定 search_path';
+  end if;
   foreach f in array array['public.stores', 'public.brands', 'public.brand_options', 'public.records'] loop
     if has_table_privilege('anon', f, 'select') then raise exception 'anon 不該能讀 %', f; end if;
     if has_table_privilege('authenticated', f, 'insert') or has_table_privilege('authenticated', f, 'update')

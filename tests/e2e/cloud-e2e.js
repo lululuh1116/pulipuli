@@ -209,6 +209,9 @@ async function waitUntil(fn, ms = 6000) {
   await page.evaluate(() => syncNow(true));
   assert.ok(gist.patches > gp, 'Gist 有備份上傳');
 
+  // 8b. 開著記帳畫面時，背景同步先不抓資料
+  assert.equal(await page.evaluate(() => { document.getElementById('entrySheet').classList.add('show'); const b = cloudAdapter().busy(); document.getElementById('entrySheet').classList.remove('show'); return b; }), true);
+
   // 9. 改密碼（同時登出其他裝置）
   await page.evaluate(() => openSettings('sync'));
   await page.click('button:has-text("改密碼")');
@@ -255,6 +258,9 @@ async function waitUntil(fn, ms = 6000) {
   await p2.evaluate(() => { const r = records.find(x => x.id === 'r2'); if (r) { r.amount = 1; saveRecords(); } });
   await p2.waitForTimeout(2500);
   assert.equal(fake.db.calls.filter(c => c.includes('apply_mutation')).length, callsBefore, '唯讀帳號不送出');
+  await p2.evaluate(() => PPCloud.syncNow());
+  assert.equal(await p2.evaluate(() => records.find(x => x.id === 'r2').amount), 300, '唯讀帳號改的會被雲端蓋回');
+  assert.equal(await p2.evaluate(() => PPCloud.gistMode()), 'off', '唯讀帳號不用 Gist');
   await p2.evaluate(() => openSettings('sync'));
   await p2.screenshot({ path: path.join(SHOT_DIR, '4-viewer.png'), fullPage: true });
 

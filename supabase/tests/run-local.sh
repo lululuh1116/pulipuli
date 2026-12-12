@@ -14,3 +14,4 @@ psql_() { "$PG_BIN/psql" -h "$tmp" -p "$port" -U postgres -d postgres -v ON_ERRO
 psql_ -f "$here/local-stub.sql"
 for f in "$here"/../migrations/*.sql; do psql_ -f "$f"; done
 psql_ -f "$here/permissions.sql"
+PSQL="$PG_BIN/psql -h $tmp -p $port -U postgres -d postgres -v ON_ERROR_STOP=1" bash "$here/concurrency.sh"

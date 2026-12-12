@@ -47,7 +47,6 @@ create table public.brand_options (
   store_id uuid not null,
   brand_id text not null,
   payload jsonb not null check (jsonb_typeof(payload) = 'object'),
-  deleted boolean not null default false,
   revision bigint not null,
   updated_at timestamptz not null default now(),
   updated_by uuid,
@@ -75,6 +74,7 @@ create table private.applied_mutations (
   store_id uuid not null references public.stores(id) on delete cascade,
   mutation_id uuid not null,
   user_id uuid not null,
+  fingerprint text not null,
   result jsonb not null,
   created_at timestamptz not null default now(),
   primary key (store_id, mutation_id)
@@ -201,10 +201,12 @@ declare
   v_deleted boolean;
   v_rev bigint;
   v_result jsonb;
+  v_fp text;
+  v_prev_fp text;
 begin
   v_store := private.owner_store();
 
-  if p_kind not in ('brand', 'options', 'record') then
+  if p_kind is null or p_kind not in ('brand', 'options', 'record') then
     raise exception 'bad_kind' using errcode = '22023';
   end if;
   if p_mutation_id is null or p_base_revision is null or p_base_revision < 0 then
@@ -224,12 +226,19 @@ begin
     raise exception 'payload_id_mismatch' using errcode = '22023';
   end if;
 
-  -- 同一筆資料的寫入排隊處理（也擋住同一個 mutation_id 同時重送）
-  perform pg_advisory_xact_lock(hashtextextended(v_store::text || '|' || p_kind || '|' || p_brand_id || '|' || p_id, 0));
+  -- 同一個 mutation_id 排隊處理（同 id 同時重送）；同一筆資料的寫入也排隊處理（兩個不同 id 同時新增同一筆）
+  -- 參數在上面都檢查過不是 null，鎖的字串不會變成 null
+  perform pg_advisory_xact_lock(hashtextextended('m|' || v_store::text || '|' || p_mutation_id::text, 0));
+  perform pg_advisory_xact_lock(hashtextextended('r|' || v_store::text || '|' || p_kind || '|' || p_brand_id || '|' || p_id, 0));
 
-  select a.result into v_prev from private.applied_mutations a
+  -- 請求指紋：同一個 mutation_id 只能對應同一個內容
+  v_fp := p_kind || '|' || p_brand_id || '|' || p_id || '|' || p_base_revision::text || '|' || md5(p_payload::text);
+  select a.result, a.fingerprint into v_prev, v_prev_fp from private.applied_mutations a
    where a.store_id = v_store and a.mutation_id = p_mutation_id;
   if found then
+    if v_prev_fp <> v_fp then
+      raise exception 'mutation_id_reused' using errcode = '22023';
+    end if;
     return v_prev;
   end if;
 
@@ -239,7 +248,7 @@ begin
     select b.payload, b.deleted, b.revision into v_cur
       from public.brands b where b.store_id = v_store and b.id = p_id for update;
   elsif p_kind = 'options' then
-    select o.payload, o.deleted, o.revision into v_cur
+    select o.payload, false as deleted, o.revision into v_cur
       from public.brand_options o where o.store_id = v_store and o.brand_id = p_brand_id for update;
   else
     select r.payload, r.deleted, r.revision into v_cur
@@ -265,8 +274,8 @@ begin
         set payload = excluded.payload, deleted = excluded.deleted, revision = excluded.revision,
             updated_at = excluded.updated_at, updated_by = excluded.updated_by;
     elsif p_kind = 'options' then
-      insert into public.brand_options as t (store_id, brand_id, payload, deleted, revision, updated_at, updated_by)
-      values (v_store, p_brand_id, p_payload, false, v_rev, now(), v_uid)
+      insert into public.brand_options as t (store_id, brand_id, payload, revision, updated_at, updated_by)
+      values (v_store, p_brand_id, p_payload, v_rev, now(), v_uid)
       on conflict (store_id, brand_id) do update
         set payload = excluded.payload, revision = excluded.revision,
             updated_at = excluded.updated_at, updated_by = excluded.updated_by;
@@ -282,8 +291,8 @@ begin
     v_result := jsonb_build_object('status', 'ok', 'revision', v_rev);
   end if;
 
-  insert into private.applied_mutations (store_id, mutation_id, user_id, result)
-  values (v_store, p_mutation_id, v_uid, v_result);
+  insert into private.applied_mutations (store_id, mutation_id, user_id, fingerprint, result)
+  values (v_store, p_mutation_id, v_uid, v_fp, v_result);
   return v_result;
 end;
 $$;
@@ -316,13 +325,19 @@ begin
   if v_imported is not null then
     raise exception 'already_imported' using errcode = '55000';
   end if;
-  if p_snapshot is null or jsonb_typeof(p_snapshot->'brands') <> 'array'
-     or jsonb_typeof(p_snapshot->'data') <> 'object' then
+  -- 缺欄位時 jsonb_typeof 是 null，要用 is distinct from，不然會被當成空快照「成功」
+  if p_snapshot is null
+     or jsonb_typeof(p_snapshot) is distinct from 'object'
+     or jsonb_typeof(p_snapshot->'brands') is distinct from 'array'
+     or jsonb_typeof(p_snapshot->'data') is distinct from 'object' then
     raise exception 'bad_snapshot' using errcode = '22023';
+  end if;
+  if jsonb_array_length(p_snapshot->'brands') = 0 then
+    raise exception 'empty_snapshot' using errcode = '22023';
   end if;
 
   for v_brand in select * from jsonb_array_elements(p_snapshot->'brands') loop
-    if jsonb_typeof(v_brand) <> 'object' or coalesce(v_brand->>'id', '') = '' then
+    if jsonb_typeof(v_brand) is distinct from 'object' or coalesce(v_brand->>'id', '') = '' then
       raise exception 'bad_brand' using errcode = '22023';
     end if;
     insert into public.brands (store_id, id, payload, deleted, revision, updated_by)
@@ -332,17 +347,22 @@ begin
   end loop;
 
   for v_key, v_val in select * from jsonb_each(p_snapshot->'data') loop
-    if jsonb_typeof(v_val) <> 'object' then
+    if jsonb_typeof(v_val) is distinct from 'object'
+       or jsonb_typeof(v_val->'records') is distinct from 'array'
+       or coalesce(jsonb_typeof(v_val->'opts'), 'null') not in ('object', 'null') then
       raise exception 'bad_data' using errcode = '22023';
+    end if;
+    if not exists (select 1 from jsonb_array_elements(p_snapshot->'brands') b where b->>'id' = v_key) then
+      raise exception 'data_brand_missing' using errcode = '22023';
     end if;
     if jsonb_typeof(v_val->'opts') = 'object' then
       insert into public.brand_options (store_id, brand_id, payload, revision, updated_by)
       values (v_store, v_key, v_val->'opts', nextval('private.revision_seq'), v_uid);
       v_no := v_no + 1;
     end if;
-    if jsonb_typeof(v_val->'records') = 'array' then
+    begin
       for v_rec in select * from jsonb_array_elements(v_val->'records') loop
-        if jsonb_typeof(v_rec) <> 'object' or coalesce(v_rec->>'id', '') = '' then
+        if jsonb_typeof(v_rec) is distinct from 'object' or coalesce(v_rec->>'id', '') = '' then
           raise exception 'bad_record' using errcode = '22023';
         end if;
         insert into public.records (store_id, brand_id, id, type, date, payload, deleted, revision, updated_by)
@@ -350,7 +370,7 @@ begin
                 coalesce(v_rec->'deleted' = 'true'::jsonb, false), nextval('private.revision_seq'), v_uid);
         v_nr := v_nr + 1;
       end loop;
-    end if;
+    end;
   end loop;
 
   update public.stores set imported_at = now(), imported_by = v_uid where id = v_store;

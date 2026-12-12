@@ -103,53 +103,83 @@
     return !!(b && b.payload && b.payload.deleted === true);
   }
 
-  /* 抓回雲端資料後要怎麼處理（會改 state：shadow、outbox、conflicts）
-   * 這台第一次跟這家店的雲端對齊（state.lastPull 是 0）：雲端有的一律以雲端為準，
-   * 本機跟雲端不同的筆數記在 overwritten，呼叫的人要先下載本機備份再寫入；雲端沒有的照常當新資料送出。
-   * 回傳 apply：要寫進本機的項目；newConflicts：這次新出現的衝突數 */
-  function planPull(state, local, cloud, role) {
-    var apply = [], newConflicts = 0, overwritten = 0;
+  /* 抓回雲端資料後要怎麼處理（會改 state 的 outbox、conflicts；要寫回本機的項目，等寫成功才由 commitApplied 更新 shadow）
+   * - 雲端那版其實是這台先前送成功、沒收到回覆的版本：認領下來，不算衝突，也不蓋掉本機之後的修改。
+   * - 這台第一次跟這家店的雲端對齊（state.lastPull 是 0）：雲端有的一律以雲端為準，
+   *   本機跟雲端不同的筆數記在 overwritten；雲端沒有的照常當新資料送出。
+   * - 唯讀帳號：本機跟雲端只要內容不同就用雲端的（就算雲端版本沒變），本機多出來的放進 remove。
+   * - 新手機自動建的空白品牌（雲端沒有、底下沒紀錄）：第一次對齊時從本機拿掉，不送上雲端。
+   * 呼叫的人在寫入本機前，overwritten 或 dropBrands 不是 0 就要先下載本機備份。 */
+  function planPull(state, local, cloud, role, newId) {
+    var apply = [], remove = [], newConflicts = 0, overwritten = 0;
     var first = !state.lastPull;
+    var viewer = role !== 'owner';
     sortedKeys(cloud).forEach(function (key) {
       var c = cloud[key];
       var sh = state.shadow[key];
-      if (sh && sh.rev === c.rev) return;
+      var l = local[key];
       var ch = hashOf(c.payload);
+      var lh = l ? hashOf(l.payload) : null;
+      if (sh && sh.rev === c.rev && !(viewer && l && lh !== ch)) return;
       if (state.conflicts[key]) {
         state.conflicts[key].cloud = { payload: c.payload, deleted: c.deleted, revision: c.rev };
         return;
       }
       /* 品牌已刪除：它的設定和紀錄不寫回本機（本機也已清掉） */
       if (c.kind !== 'brand' && (brandDeletedIn(cloud, c.brandId) || brandDeletedIn(local, c.brandId))) return;
-      var l = local[key];
-      var lh = l ? hashOf(l.payload) : null;
-      var localChanged = !!l && (!sh || lh !== sh.h);
+      var ob = state.outbox[key];
+      if (!viewer && ob && (ob.h === ch || (ob.old || []).indexOf(ch) >= 0)) {
+        /* 這台先前送成功、但沒收到回覆的版本 */
+        state.shadow[key] = { rev: c.rev, h: ch };
+        if (lh === ch) delete state.outbox[key];
+        else { ob.base = c.rev; ob.mid = newId(); ob.old = []; }
+        return;
+      }
+      var localChanged = !!l && (!!ob || !sh || lh !== sh.h);
       if (l && lh === ch) {
         state.shadow[key] = { rev: c.rev, h: ch };
         delete state.outbox[key];
-      } else if (role !== 'owner' || !l || !localChanged || first) {
-        /* 唯讀帳號、第一次對齊：雲端為準；本機沒有這筆、或本機沒改過：直接用雲端的 */
-        if (l && first) overwritten++;
-        apply.push(c);
-        state.shadow[key] = { rev: c.rev, h: ch };
-        delete state.outbox[key];
+      } else if (viewer || !l || !localChanged || first) {
+        if (l && first && !viewer) overwritten++;
+        apply.push({ key: key, kind: c.kind, brandId: c.brandId, id: c.id, payload: c.payload, deleted: c.deleted, rev: c.rev });
       } else {
         state.conflicts[key] = { cloud: { payload: c.payload, deleted: c.deleted, revision: c.rev }, at: Date.now() };
         newConflicts++;
       }
     });
-    /* 第一次對齊：本機自己長出來、雲端沒有、底下也沒有任何紀錄的品牌（新手機打開時自動建的空白品牌），
-     * 不送上雲端，直接從本機拿掉，免得雲端多一個空品牌 */
     var dropBrands = [];
-    if (first && role === 'owner') {
-      Object.keys(local).forEach(function (k) {
-        var e = local[k];
-        if (e.kind !== 'brand' || cloud[k]) return;
+    Object.keys(local).forEach(function (k) {
+      if (cloud[k]) return;
+      var e = local[k];
+      if (viewer) {
+        remove.push({ key: k, kind: e.kind, brandId: e.brandId, id: e.id });
+        return;
+      }
+      if (first && e.kind === 'brand') {
         var hasRec = Object.keys(local).some(function (k2) { return local[k2].kind === 'record' && local[k2].brandId === e.brandId; });
         if (!hasRec) { dropBrands.push(e.brandId); delete state.outbox[k]; delete state.outbox[keyOf('options', e.brandId, e.brandId)]; }
-      });
-    }
-    return { apply: apply, newConflicts: newConflicts, overwritten: overwritten, dropBrands: dropBrands };
+      }
+    });
+    return { apply: apply, remove: remove, newConflicts: newConflicts, overwritten: overwritten, dropBrands: dropBrands };
+  }
+
+  /* 寫回本機之後：written 是「實際寫進本機的內容」（被白名單驗證拒收的不在裡面）。
+   * shadow 記的是本機實際內容的雜湊：驗證後內容跟雲端原文不同，也不會被當成本機修改再送上去。
+   * 品牌被刪除時，把這個品牌底下的設定、紀錄的對齊狀態一起清掉（不會卡住排隊、留下幽靈衝突）。 */
+  function commitApplied(state, items, written) {
+    items.forEach(function (it) {
+      if (!Object.prototype.hasOwnProperty.call(written, it.key)) return;
+      state.shadow[it.key] = { rev: it.rev, h: hashOf(written[it.key]) };
+      delete state.outbox[it.key];
+      if (it.kind === 'brand' && it.payload && it.payload.deleted === true) {
+        var prefix = ['options|' + it.brandId + '|', 'record|' + it.brandId + '|'];
+        ['shadow', 'outbox', 'conflicts'].forEach(function (part) {
+          Object.keys(state[part]).forEach(function (k) {
+            if (k.indexOf(prefix[0]) === 0 || k.indexOf(prefix[1]) === 0) delete state[part][k];
+          });
+        });
+      }
+    });
   }
 
   /* 本機有改、要送出的項目（會改 state.outbox；送出前要先存 state）
@@ -204,7 +234,8 @@
     return 'conflict';
   }
 
-  /* 使用者選完：keep='local' 留這台的（用雲端最新版本當 base 重送）；keep='cloud' 改用雲端的（回傳要寫進本機的項目） */
+  /* 使用者選完：keep='local' 留這台的（用雲端最新版本當 base 重送）；
+   * keep='cloud' 改用雲端的：回傳要寫進本機的項目，寫好後由 commitApplied 記對齊狀態 */
   function resolveConflict(state, key, keep, newId) {
     var cf = state.conflicts[key];
     if (!cf) return null;
@@ -221,8 +252,7 @@
     }
     delete state.outbox[key];
     if (!cloud) return null;
-    state.shadow[key] = { rev: Number(cloud.revision), h: hashOf(cloud.payload) };
-    return { kind: parts[0], brandId: parts[1], id: parts.slice(2).join('|'), payload: cloud.payload, deleted: cloud.deleted, rev: Number(cloud.revision) };
+    return { key: key, kind: parts[0], brandId: parts[1], id: parts.slice(2).join('|'), payload: cloud.payload, deleted: cloud.deleted, rev: Number(cloud.revision) };
   }
 
   /* 每個品牌每個月的收入、支出（不含刪除標記），比對用 */
@@ -243,8 +273,20 @@
     return t;
   }
 
-  /* 手動比對：只比本機還在用的品牌（本機已刪除的品牌，本機沒有它的資料） */
-  function compareEntities(local, cloud) {
+  /* 手動比對：只比本機還在用的品牌（本機已刪除的品牌，本機沒有它的資料）。
+   * normalize（可省略）：比之前兩邊都先整理成同一個樣子（App 傳入白名單驗證），避免補預設值造成假差異 */
+  function compareEntities(local, cloud, normalize) {
+    if (normalize) {
+      var norm = function (ents) {
+        var o = {};
+        Object.keys(ents).forEach(function (k) {
+          var e = ents[k]; var p = normalize(e.kind, e.payload);
+          o[k] = Object.assign({}, e, { payload: p == null ? e.payload : p });
+        });
+        return o;
+      };
+      local = norm(local); cloud = norm(cloud);
+    }
     var liveBrand = {};
     Object.keys(local).forEach(function (k) {
       var e = local[k];
@@ -291,7 +333,7 @@
 
   var core = {
     canon: canon, hashStr: hashStr, hashOf: hashOf, keyOf: keyOf, newState: newState,
-    collectEntities: collectEntities, rowsToEntities: rowsToEntities, planPull: planPull, planPush: planPush,
+    collectEntities: collectEntities, rowsToEntities: rowsToEntities, planPull: planPull, commitApplied: commitApplied, planPush: planPush,
     handleResult: handleResult, resolveConflict: resolveConflict, compareEntities: compareEntities,
     monthlyTotals: monthlyTotals, describe: describe
   };
@@ -305,7 +347,8 @@
   var state = loadState();
   var sess = loadJSON(LS_SESS, null);
   var member = null;          /* {store_id, store_name, role, imported} */
-  var running = false, pending = false, timer = null, tick = null;
+  var running = false, pending = false, timer = null;
+  var refreshing = null;      /* 同一個分頁同時要換 token 時，共用同一次請求 */
   var status = { kind: 'local', text: '' };
   var backupFailed = false;
   var lastError = '';
@@ -320,9 +363,16 @@
   }
   function saveState() {
     try { localStorage.setItem(LS_STATE, JSON.stringify(state)); return true; }
-    catch (e) { setStatus('error', '這台手機的儲存空間已滿，雲端同步的進度存不進去。請先移除背景圖。'); return false; }
+    catch (e) { lastError = '這台手機的儲存空間已滿，雲端同步的進度存不進去。請先移除背景圖。'; refreshStatus(); return false; }
   }
   function saveSess() { try { if (sess) localStorage.setItem(LS_SESS, JSON.stringify(sess)); else localStorage.removeItem(LS_SESS); } catch (e) {} }
+  /* 多分頁：每次動手前重讀 localStorage，別的分頁剛存的進度和 token 才不會被蓋掉 */
+  function reload() { state = loadState(); sess = loadJSON(LS_SESS, null); }
+  /* 跨分頁鎖：瀏覽器支援 navigator.locks 就用，同一時間只有一個分頁在同步或換 token */
+  function withLock(name, fn) {
+    if (global.navigator && navigator.locks && navigator.locks.request) return navigator.locks.request(name, fn);
+    return fn();
+  }
   function newId() {
     if (global.crypto && global.crypto.randomUUID) return global.crypto.randomUUID();
     var b = new Uint8Array(16); global.crypto.getRandomValues(b);
@@ -336,12 +386,13 @@
     listeners.forEach(function (fn) { try { fn(status); } catch (e) {} });
   }
   function refreshStatus() {
-    var nc = Object.keys(state.conflicts).length, nq = Object.keys(state.outbox).length - nc;
-    if (!sess) return setStatus('local', '沒有登入雲端，資料只存在這台手機。');
+    var nc = Object.keys(state.conflicts).length;
+    var nq = Object.keys(state.outbox).filter(function (k) { return !state.conflicts[k]; }).length;
+    if (!sess) return setStatus('local', state.imported ? '雲端登入已登出或過期，請重新登入；在那之前這台的修改只存在手機裡。' : '沒有登入雲端，資料只存在這台手機。');
     if (lastError) return setStatus('error', lastError);
     if (nc) return setStatus('error', '有 ' + nc + ' 筆資料兩邊都改過，請在下方選要留哪一個。');
     if (backupFailed) return setStatus('error', '雲端資料庫已同步，但 Gist 備份失敗。');
-    if (member && !member.imported) return setStatus('local', member.role === 'owner' ? '雲端還沒有資料，請按「第一次搬資料到雲端」。' : '雲端還沒有資料，等店家第一次搬資料。');
+    if (member && !member.imported) return setStatus('local', member.role === 'owner' ? '雲端還沒有資料，請在下方第一次搬資料。' : '雲端還沒有資料，等店家第一次搬資料。');
     if (nq > 0) return setStatus('queued', '有 ' + nq + ' 筆排隊中，連上網路後會自動送出。');
     if (!state.lastPull) return setStatus('local', '本機已存，還沒跟雲端同步。');
     return setStatus('synced', '已同步：' + new Date(state.lastPull).toLocaleString('zh-TW', { hour12: false }));
@@ -364,16 +415,27 @@
     };
     saveSess();
   }
-  async function refreshSession() {
-    if (!sess || !sess.refresh) throw new Error('請重新登入');
-    var r = await authFetch('/token?grant_type=refresh_token', { refresh_token: sess.refresh });
-    if (r.status === 400 || r.status === 401) { sess = null; saveSess(); member = null; throw new Error('登入已過期，請重新登入'); }
-    if (!r.ok) throw new Error('連不上雲端（' + r.status + '）');
-    keepSession(await r.json());
+  function refreshSession() {
+    if (refreshing) return refreshing;
+    var used = sess && sess.refresh;
+    refreshing = withLock('pp-cloud-auth', async function () {
+      /* 別的分頁可能剛換過：先重讀，已經換好的就直接用，不拿舊的 refresh token 再換一次 */
+      var latest = loadJSON(LS_SESS, null);
+      if (latest && latest.refresh && latest.refresh !== used && Date.now() < latest.exp - 60000) { sess = latest; return; }
+      if (latest) sess = latest;
+      if (!sess || !sess.refresh) throw new Error('請重新登入');
+      var r = await authFetch('/token?grant_type=refresh_token', { refresh_token: sess.refresh });
+      if (r.status === 400 || r.status === 401) { sess = null; saveSess(); member = null; throw new Error('登入已過期，請重新登入'); }
+      if (!r.ok) throw new Error('連不上雲端（' + r.status + '）');
+      keepSession(await r.json());
+    });
+    refreshing.then(function () { refreshing = null; }, function () { refreshing = null; });
+    return refreshing;
   }
   async function api(method, path, body, retried) {
     if (!sess) throw new Error('請先登入');
     if (Date.now() > sess.exp - 60000) await refreshSession();
+    if (!sess) throw new Error('請先登入');
     var r = await fetch(CONFIG.url + path, {
       method: method,
       headers: { apikey: CONFIG.key, Authorization: 'Bearer ' + sess.access, 'Content-Type': 'application/json' },
@@ -400,7 +462,7 @@
   }
   async function fetchCloud() {
     var b = await selectAll('brands', 'id,payload,deleted,revision', 'id');
-    var o = await selectAll('brand_options', 'brand_id,payload,deleted,revision', 'brand_id');
+    var o = await selectAll('brand_options', 'brand_id,payload,revision', 'brand_id');
     var r = await selectAll('records', 'brand_id,id,payload,deleted,revision', 'brand_id,id');
     return rowsToEntities(b, o, r);
   }
@@ -408,47 +470,62 @@
     var m = await rpc('my_membership');
     if (!m || !m.role) { member = null; throw new Error('這個帳號還沒加入店家，請聯絡 LULU。'); }
     member = m;
-    if (state.storeId !== m.store_id || state.role !== m.role) {
+    var uid = sess ? sess.uid : '';
+    if (state.storeId !== m.store_id || state.role !== m.role || (state.uid && uid && state.uid !== uid)) {
       /* 換了帳號或店：對齊紀錄重來（本機資料不動） */
       state = newState(); state.storeId = m.store_id; state.role = m.role;
     }
+    state.uid = uid;
     state.imported = !!m.imported;
     saveState();
     return m;
   }
   function localEntities() { return collectEntities(adapter.snapshot()); }
+  function applyAndCommit(items, extra) {
+    var res = adapter.apply(items, extra || {}) || { written: {}, failed: false };
+    commitApplied(state, items, res.written || {});
+    saveState();
+    if (res.failed) throw new Error('這台手機的儲存空間已滿，雲端的資料寫不進來。請先移除背景圖。');
+    return res;
+  }
 
   /* ----- 同步一輪 ----- */
-  async function syncCycle(manual) {
-    if (!enabled || !sess || !adapter) { refreshStatus(); return; }
-    if (running) { pending = true; return; }
+  function syncCycle(manual) {
+    if (!enabled || !adapter) { refreshStatus(); return Promise.resolve(); }
+    if (running) { pending = true; return Promise.resolve(); }
+    /* 正在填記帳或預約的畫面：先不抓，免得畫面底下的資料被換掉；關掉之後再同步 */
+    if (!manual && adapter.busy && adapter.busy()) { schedule(5000); return Promise.resolve(); }
     running = true; pending = false;
-    setStatus('queued', '同步中…');
-    try {
+    return withLock('pp-cloud-sync', async function () {
+      reload();
+      if (!sess) return;
+      setStatus('queued', '同步中…');
       if (!member || !member.imported) await loadMember();
-      if (member.imported) {
-        var cloud = await fetchCloud();
-        var before = adapter.snapshot();
-        var plan = planPull(state, collectEntities(before), cloud, member.role);
-        if (plan.overwritten && member.role === 'owner') {
-          /* 第一次對齊會用雲端資料取代這台不同的部分：先把這台原本的資料存一份 */
-          adapter.download(JSON.stringify(before, null, 2), 'pulipuli-this-phone-before-cloud-' + new Date().toISOString().slice(0, 10) + '.json');
-          adapter.notify('這台手機第一次連上雲端，有 ' + plan.overwritten + ' 筆跟雲端不同，已改用雲端的資料；這台原本的資料已先下載成備份檔。');
-        }
-        if (plan.apply.length || plan.dropBrands.length) adapter.apply(plan.apply, plan.dropBrands);
-        state.lastPull = Date.now();
-        saveState();
-        if (plan.newConflicts) adapter.notify('有 ' + plan.newConflicts + ' 筆資料這台和雲端都改過，請到設定 → 雲端同步選要留哪一個。');
-        if (member.role === 'owner') await pushAll();
+      if (!member.imported) return;
+      var cloud = await fetchCloud();
+      var before = adapter.snapshot();
+      var plan = planPull(state, collectEntities(before), cloud, member.role, newId);
+      saveState();
+      if ((plan.overwritten || plan.dropBrands.length) && member.role === 'owner') {
+        /* 第一次對齊會用雲端資料取代這台不同的部分、拿掉這台自己建的空白品牌：先把這台原本的資料存一份 */
+        adapter.download(JSON.stringify(before, null, 2), 'pulipuli-this-phone-before-cloud-' + new Date().toISOString().slice(0, 10) + '.json');
+        adapter.notify('這台手機第一次連上雲端，有 ' + (plan.overwritten + plan.dropBrands.length) + ' 筆跟雲端不同，已改用雲端的資料；這台原本的資料已先下載成備份檔。');
       }
+      var changed = plan.apply.length || plan.remove.length || plan.dropBrands.length;
+      if (changed) applyAndCommit(plan.apply, { remove: plan.remove, dropBrands: plan.dropBrands });
+      state.lastPull = Date.now();
+      saveState();
+      if (plan.newConflicts) adapter.notify('有 ' + plan.newConflicts + ' 筆資料這台和雲端都改過，請到設定 → 雲端同步選要留哪一個。');
+      if (member.role === 'owner') await pushAll();
       lastError = '';
-    } catch (e) {
+      if (changed && adapter.afterPull) adapter.afterPull();
+    }).catch(function (e) {
       lastError = '同步失敗：' + (e && e.message ? e.message : '網路問題');
-    } finally {
+    }).then(function () {
       running = false;
       refreshStatus();
       if (pending) schedule(800);
-    }
+    });
   }
   async function pushAll() {
     var sends = planPush(state, localEntities(), newId);
@@ -479,6 +556,15 @@
     clearTimeout(timer);
     timer = setTimeout(function () { syncCycle(false); }, ms == null ? 1500 : ms);
   }
+  /* 選擇衝突要等這一輪同步結束、拿到鎖之後才改，免得跟正在跑的同步互相蓋掉 */
+  function withState(fn) {
+    return withLock('pp-cloud-sync', async function () {
+      reload();
+      var items = fn();
+      if (items && items.length) applyAndCommit(items);
+      saveState();
+    }).catch(function (e) { lastError = e.message || String(e); }).then(function () { refreshStatus(); schedule(300); });
+  }
 
   /* ----- 對外 ----- */
   var api_ = {
@@ -489,13 +575,25 @@
       if (!enabled) return;
       if (sess) { schedule(300); }
       refreshStatus();
-      tick = setInterval(function () { if (!document.hidden) syncCycle(false); }, 3 * 60 * 1000);
+      setInterval(function () { if (!document.hidden) syncCycle(false); }, 3 * 60 * 1000);
       document.addEventListener('visibilitychange', function () { if (!document.hidden) schedule(500); });
       global.addEventListener('online', function () { schedule(500); });
+      global.addEventListener('storage', function (e) {
+        if (e.key === LS_SESS || e.key === LS_STATE) { reload(); if (!sess) member = null; refreshStatus(); }
+      });
     },
     schedule: function () { schedule(); },
     syncNow: function () { return syncCycle(true); },
-    /* 雲端是主要來源的時候（登入、是成員、已搬過資料）：Gist 只寫不讀 */
+    /* 這台的 Gist 要怎麼用：
+     *   off：唯讀帳號，不碰 Gist；
+     *   backup：店家帳號、這家店已經搬上雲端（就算現在登出或過期也一樣），Gist 只上傳備份、不下載合併；
+     *   normal：還沒用雲端，照舊同步 */
+    gistMode: function () {
+      if (!enabled) return 'normal';
+      if (state.role === 'viewer') return 'off';
+      if (state.imported && state.role === 'owner') return 'backup';
+      return 'normal';
+    },
     isActive: function () { return !!(enabled && sess && (member ? member.imported : state.imported)); },
     role: function () { return member ? member.role : (sess ? state.role : ''); },
     email: function () { return sess ? sess.email : ''; },
@@ -519,35 +617,41 @@
       });
     },
     resolve: function (key, keep) {
-      var ent = resolveConflict(state, key, keep, newId);
-      if (ent) adapter.apply([ent]);
-      saveState(); refreshStatus(); schedule(300);
+      return withState(function () { var e = resolveConflict(state, key, keep, newId); return e ? [e] : []; });
     },
     resolveAll: function (keep) {
-      var ents = [];
-      Object.keys(state.conflicts).forEach(function (key) {
-        var e = resolveConflict(state, key, keep, newId);
-        if (e) ents.push(e);
+      return withState(function () {
+        var ents = [];
+        Object.keys(state.conflicts).forEach(function (key) { var e = resolveConflict(state, key, keep, newId); if (e) ents.push(e); });
+        return ents;
       });
-      if (ents.length) adapter.apply(ents);
-      saveState(); refreshStatus(); schedule(300);
     },
     signIn: async function (email, password) {
       var r = await authFetch('/token?grant_type=password', { email: email, password: password });
       if (!r.ok) throw new Error(r.status === 400 ? 'email 或密碼不對' : '連不上雲端（' + r.status + '）');
       keepSession(await r.json());
       member = null; lastError = '';
-      await loadMember();
+      try { await loadMember(); }
+      catch (e) { await api_.signOut(); throw e; }   /* 不是成員：不留半套登入狀態 */
       await syncCycle(true);
       return member;
     },
     signOut: async function () {
-      try { if (sess) await fetch(CONFIG.url + '/auth/v1/logout?scope=local', { method: 'POST', headers: { apikey: CONFIG.key, Authorization: 'Bearer ' + sess.access } }); } catch (e) {}
+      reload();
+      if (sess) {
+        try {
+          if (Date.now() > sess.exp - 60000) await refreshSession();   /* token 過期的話先換新的，伺服器端才撤銷得掉 */
+          if (sess) await fetch(CONFIG.url + '/auth/v1/logout?scope=local', { method: 'POST', headers: { apikey: CONFIG.key, Authorization: 'Bearer ' + sess.access } });
+        } catch (e) {}
+      }
       sess = null; member = null; saveSess(); lastError = ''; refreshStatus();
     },
+    /* 回傳 {ok:true, othersSignedOut:true|false}；第一步失敗才丟錯 */
     changePassword: async function (pw, signOutOthers) {
       await api('PUT', '/auth/v1/user', { password: pw });
-      if (signOutOthers) await api('POST', '/auth/v1/logout?scope=others', {});
+      if (!signOutOthers) return { ok: true, othersSignedOut: false };
+      try { await api('POST', '/auth/v1/logout?scope=others', {}); return { ok: true, othersSignedOut: true }; }
+      catch (e) { return { ok: true, othersSignedOut: false, error: e.message || '' }; }
     },
     /* 第一次搬資料：只有 owner、雲端還沒資料時。先下載一份快照檔，再整批送上去 */
     importSnapshot: async function () {
@@ -556,14 +660,14 @@
       var snap = adapter.snapshot();
       adapter.download(JSON.stringify(snap, null, 2), 'pulipuli-before-cloud-' + new Date().toISOString().slice(0, 10) + '.json');
       var res = await rpc('import_snapshot', { p_snapshot: snap });
-      state = newState(); state.storeId = member.store_id; state.role = member.role; saveState();
+      state = newState(); state.storeId = member.store_id; state.role = member.role; state.uid = sess ? sess.uid : ''; saveState();
       await loadMember();
       await syncCycle(true);
       return res;
     },
     compare: async function () {
       var cloud = await fetchCloud();
-      return compareEntities(localEntities(), cloud);
+      return compareEntities(localEntities(), cloud, adapter.normalize);
     }
   };
   global.PPCloud = api_;
