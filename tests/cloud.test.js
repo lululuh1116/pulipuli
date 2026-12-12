@@ -321,3 +321,19 @@ test('品牌在別台被刪：這個品牌底下的排隊、衝突、對齊狀�
   assert.ok(!Object.keys(b.st.outbox).some(k => k.includes('|b1|') && !k.startsWith('brand')));
   assert.ok(!Object.keys(b.st.shadow).some(k => k.startsWith('record|b1|')));
 });
+
+test('只抓有變動的：拿到的只有新版本，其他資料不受影響；唯讀帳號也不會被誤刪', () => {
+  const srv = fakeServer(); const a = device(base()); a.sync(srv);
+  const v = device({ brands: [], data: {} }, 'viewer'); v.sync(srv);
+  const since = C.maxRevision(srv.cloud());
+  a.rec('b1', 'r1').amount = 4321; a.sync(srv);
+  const all = srv.cloud();
+  const inc = {}; Object.keys(all).forEach(k => { if (all[k].rev > since) inc[k] = all[k]; });
+  assert.equal(Object.keys(inc).length, 1);
+  const p = C.planPull(v.st, v.local(), inc, 'viewer', newId, { full: false });
+  assert.deepEqual(p.remove, []);
+  v.write(p.apply, p.remove);
+  assert.equal(v.rec('b1', 'r1').amount, 4321);
+  assert.equal(v.rec('b1', 'r2').amount, 100);
+  assert.equal(C.maxRevision(inc), C.maxRevision(all));
+});
