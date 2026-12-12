@@ -67,7 +67,10 @@ function fakeSupabase() {
     const m = p.match(/^\/rest\/v1\/(brands|brand_options|records)$/);
     if (m && req.method() === 'GET') {
       const off = Number(url.searchParams.get('offset') || 0), lim = Number(url.searchParams.get('limit') || 1000);
-      return json(200, Object.values(db[m[1]]).slice(off, off + lim));
+      const gt = url.searchParams.get('revision');
+      const since = gt && gt.startsWith('gt.') ? Number(gt.slice(3)) : -1;
+      if (since >= 0) db.incremental = (db.incremental || 0) + 1;
+      return json(200, Object.values(db[m[1]]).filter(r => r.revision > since).slice(off, off + lim));
     }
     return json(404, { message: 'not found ' + p });
   }
@@ -179,8 +182,10 @@ async function waitUntil(fn, ms = 6000) {
 
   // 5. 另一台改了另一筆 → 抓回來更新畫面資料
   fake.db.rev++; fake.db.records['record|b_ouo|o1'] = Object.assign({}, fake.db.records['record|b_ouo|o1'], { payload: Object.assign({}, fake.db.records['record|b_ouo|o1'].payload, { amount: 1600 }), revision: fake.db.rev });
-  await page.evaluate(() => PPCloud.syncNow());
-  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('pp_records__b_ouo')).find(r => r.id === 'o1').amount), 1600);
+  const incBefore = fake.db.incremental || 0;
+  await page.evaluate(() => PPCloud.schedule());
+  await waitUntil(() => (fake.db.incremental || 0) > incBefore);
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('pp_records__b_ouo')).find(r => r.id === 'o1').amount === 1600, null, { timeout: 5000 });
 
   // 6. 兩邊同時改同一筆 → 衝突畫面 → 留這台的
   fake.db.rev++; fake.db.records['record|b_main|r2'] = Object.assign({}, fake.db.records['record|b_main|r2'], { payload: Object.assign({}, fake.db.records['record|b_main|r2'].payload, { amount: 200 }), revision: fake.db.rev });
