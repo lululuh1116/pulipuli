@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 小工具上的「+ 預約」按鈕 -->
+    <style name="WidgetBtn">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center</item>
+        <item name="android:background">@drawable/widget_btn</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/widget_text</item>
+        <item name="android:singleLine">true</item>
+    </style>
+    <!-- 小工具上一筆預約 -->
+    <style name="BookingRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">24dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/widget_text</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:visibility">gone</item>
+    </style>
+    <!-- 新增預約、預約細節小視窗：浮在桌面上的小對話框，不蓋掉整個畫面 -->
+    <style name="PopupTheme" parent="@android:style/Theme.Material.Dialog.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowCloseOnTouchOutside">false</item>
+        <item name="android:backgroundDimAmount">0.45</item>
+    </style>
+    <style name="DetailTheme" parent="@style/PopupTheme">
+        <item name="android:windowCloseOnTouchOutside">true</item>
+    </style>
+</resources>

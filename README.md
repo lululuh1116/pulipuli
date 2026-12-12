@@ -93,6 +93,7 @@
 ```
 index.html                    整個 App（HTML + CSS + JS 都在這一個檔，約 4,700 行，沒有建置步驟）
 cloud.js                      雲端資料庫同步（Supabase）；CONFIG 沒填時整個功能不出現
+android-widget/               手機桌面小工具（Android App，預約）
 supabase/migrations/          資料庫結構（版本化，照檔名順序套用）
 supabase/tests/               資料庫權限測試（本機暫時 PostgreSQL，不連正式資料庫）
 tests/cloud.test.js           cloud.js 同步規則的單元測試
@@ -162,6 +163,24 @@ README.md                     本文件
 - 刪除標記永久保留：`purgeDeleted()`、`purgeBrands()` 已改成不清除。
 - 啟用步驟（Claude 用連接器做，改資料結構要 LULU 先同意）：開 Supabase 專案 → 套 `supabase/migrations/` → 後台建帳號（不開放註冊）→ `insert into public.stores` 和 `private.members` → 在 `cloud.js` 的 CONFIG 填專案網址和公開金鑰（publishable key）。
 
+### Google 日曆同步（tools/google-calendar-sync.gs）
+
+- andyluh831116 的 Apps Script，每 15 分鐘把兩家店的預約寫進「恩恩預約表」日曆（只動自己建的活動）。
+- 2026-12-13 起讀雲端資料庫（LULU Q41A）：用只能看的日曆帳號 `andyluh831116+pulipuli-calendar@gmail.com`（private.members 的 role＝viewer）登入。密碼由 LULU 填在 Apps Script「專案設定 → 指令碼屬性」的 `PP_PASSWORD`，程式換到的長期憑證存在 `ppRefresh`。讀範圍內沒刪除的預約和有預約時間的收入，組成跟 Gist 備份一樣的形狀再算日曆活動。
+- 讀不到就這次不同步、不刪日曆；讀到 0 筆但日曆上有活動也先不動。
+- 退回舊做法：`CONFIG.SOURCE` 改成 `'gist'`、填 `BACKUP_URL`。
+- 測試：`node --test tests/calendar-sync.test.js`。
+
+### 手機桌面小工具（android-widget/）
+
+- LULU 2026-12-13 Q38B、Q40A：恩恩的 Android 桌面小工具。做法照 ALAYA 小工具（personal-lulu-todo-mcp 的 `android-widget/`）：Kotlin、最低 Android 8、只用 Android 本身的功能，沒有第三方套件；不上架 Google Play。
+- 小工具「PuliPuli 預約」（預設 4×3）：上面一家店一顆「+ 預約」（最多兩顆），下面今天起的預約（點一筆跳出細節小視窗，只看不改；要改到網頁版）。大約 30 分鐘更新一次，新增後馬上更新。
+- 新增預約小視窗（`BookingEntryActivity`）：欄位同網頁版預約；存之前同網頁版問三個確認（公休日、這天在別家店有行程、同店差不到 90 分鐘撞單）。寫入走 `apply_mutation`（base revision 0）；同一次按「存」重送用同一個 mutation_id，雲端只寫一次；內容改過才重送時，先查這筆 id 在雲端有沒有，避免存成兩筆。
+- 登入：網頁版同一組 email、密碼（只有 owner 能新增）。手機只存加密過的登入憑證（鑰匙在 Android Keystore），密碼不存。登出只登出這支手機（`scope=local`）。網頁版改密碼並登出其他裝置時，小工具要重新登入。
+- 打包：GitHub → Actions → android-widget-build → Run workflow，下載 `PuliPuli-widget`（解開是 APK）。合併申請改到 `android-widget/` 時會自動跑測試和打包檢查。簽章 `android-widget/app/pulipuli-widget-debug.keystore` 是自用 App 的除錯簽章（密碼照 Android 慣例 `android`），不是任何服務的金鑰。
+- 安裝後：設定 → 應用程式 → PuliPuli 小工具 → 電池 → 選「不受限制」，背景才會更新（三星預設會擋，ALAYA 小工具 2026-12-10 實測過）。
+- 測試：`cd android-widget && gradle testDebugUnitTest`（規則、資料轉換）；`node --test tests/widget-payload.test.js`（小工具新增的預約，網頁版白名單驗證後完全不變；`tests/fixtures/widget-payload.json` 由 `gradle testDebugUnitTest -PpayloadOut=…` 產生）。
+
 ### 已知問題
 
 1. **兩台都在用時，設定仍是整包比較。** 方案甲只處理「新手機第一次同步」。之後兩台各改不同設定（例如 A 改客人備註、B 改公休日），最後改的那台整包勝出，另一台在其他欄位的修改會不見。紀錄不受影響。
@@ -174,6 +193,8 @@ README.md                     本文件
 
 ```bash
 node --test tests/cloud.test.js          # 同步規則
+node --test tests/calendar-sync.test.js  # 日曆同步腳本（讀雲端資料庫）
+node --test tests/widget-payload.test.js # 手機小工具新增的預約格式
 node tests/e2e/cloud-e2e.js              # 瀏覽器整合（需要 playwright、chromium）
 bash supabase/tests/run-local.sh         # 資料庫權限＋兩條連線同時寫（需要 PostgreSQL 15 以上；不能用 root 跑 initdb）
 ```

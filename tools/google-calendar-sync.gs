@@ -1,14 +1,22 @@
 /**
  * PuliPuli 預約 → Google 日曆（單向同步）
  *
- * 做什麼：每 15 分鐘讀一次 PuliPuli 的雲端備份，把兩家店的預約
+ * 做什麼：每 15 分鐘讀一次 PuliPuli 的雲端資料庫（Supabase），把兩家店的預約
  *         寫進一個專用的 Google 日曆（只新增、修改、刪除這個日曆裡由本程式建立的活動）。
  * 放哪裡：andyluh831116 的 Google Apps Script（script.google.com）。
- * 第一次：把 BACKUP_URL 換成雲端備份的網址，選 setup 按「執行」，照畫面按同意。
+ * 登入：用一個只能看、不能改的帳號（CONFIG.CLOUD_EMAIL）。密碼由 LULU 自己填在
+ *       「專案設定 → 指令碼屬性」，名稱 PP_PASSWORD；程式只在第一次（或登入失效時）用它換登入憑證，
+ *       之後用會自動更新的憑證（存在指令碼屬性 ppRefresh），不把密碼寫進程式。
+ * 第一次：填好 PP_PASSWORD，選 setup 按「執行」，照畫面按同意。
+ * 退回舊做法：CONFIG.SOURCE 改成 'gist'，填 BACKUP_URL（讀 Gist 備份）。
  * 注意：只會從 App 同步到日曆。在日曆上改的內容，下次同步會被蓋回 App 的樣子。
  */
 const CONFIG = {
-  BACKUP_URL: '在這裡貼上雲端備份網址',     // https://gist.githubusercontent.com/帳號/備份ID/raw/pulipuli-data.json
+  SOURCE: 'cloud',     // 'cloud'＝雲端資料庫（2026-12-13 LULU Q41A）；'gist'＝舊的 Gist 備份
+  SUPABASE_URL: 'https://ckyabndeyzvyxbuatugg.supabase.co',
+  SUPABASE_KEY: 'sb_publishable_M_JSNK7ksnj989CAkJoWPQ_iu92Kp-F',  // 公開金鑰（網頁版也放在 cloud.js），本身讀不到資料，要登入才行
+  CLOUD_EMAIL: 'andyluh831116+pulipuli-calendar@gmail.com',        // 日曆專用、只能看的帳號
+  BACKUP_URL: '在這裡貼上雲端備份網址',     // 只有 SOURCE='gist' 才用：https://gist.githubusercontent.com/帳號/備份ID/raw/pulipuli-data.json
   CALENDAR_NAME: '恩恩預約表',
   DURATION_MIN: 120,   // 有時間的預約，在日曆上佔多久（分鐘）
   PAST_DAYS: 30,       // 同步範圍：過去幾天
@@ -43,10 +51,10 @@ function sync() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) return;
   try {
-    const payload = fetchBackup_();
     const now = new Date();
     const from = new Date(now.getTime() - CONFIG.PAST_DAYS * 864e5);
     const to = new Date(now.getTime() + CONFIG.FUTURE_DAYS * 864e5);
+    const payload = CONFIG.SOURCE === 'gist' ? fetchBackup_() : fetchCloud_(ymd_(from), ymd_(to));
     const wanted = buildWanted(payload, ymd_(from), ymd_(to));
     const cal = getCalendar_();
     const res = applyToCalendar(cal, wanted, from, to);
@@ -56,6 +64,7 @@ function sync() {
   }
 }
 
+/* 舊做法：讀 Gist 備份（CONFIG.SOURCE='gist'） */
 function fetchBackup_() {
   if (!/^https:\/\//.test(CONFIG.BACKUP_URL)) throw new Error('還沒填 BACKUP_URL');
   const resp = UrlFetchApp.fetch(CONFIG.BACKUP_URL, { muteHttpExceptions: true, headers: { 'Cache-Control': 'no-cache' } });
@@ -63,6 +72,116 @@ function fetchBackup_() {
   const payload = JSON.parse(resp.getContentText('UTF-8'));
   if (!payload || !Array.isArray(payload.brands) || !payload.data) throw new Error('雲端備份格式不對，這次不同步');
   return payload;
+}
+
+/* ===== 雲端資料庫（Supabase） ===== */
+
+/* 讀雲端資料庫，組成跟 Gist 備份一樣的形狀（{brands, data:{品牌id:{records, opts}}}），後面的 buildWanted 不用改。
+   只讀同步範圍內、沒刪除的預約和收入；任何一步讀不到就丟錯，這次不同步、不刪日曆。 */
+function fetchCloud_(fromYmd, toYmd) {
+  const token = cloudToken_();
+  const brands = cloudGetAll_(token, 'brands', 'select=id,payload,deleted&order=id');
+  const stores = cloudGetAll_(token, 'brand_options', 'select=brand_id,store:payload->store&order=brand_id');
+  const recs = cloudGetAll_(token, 'records',
+    'select=brand_id,payload&deleted=is.false&type=in.(booking,income)' +
+    '&date=gte.' + encodeURIComponent(fromYmd) + '&date=lte.' + encodeURIComponent(toYmd) +
+    '&order=brand_id,id');
+  return cloudToPayload(brands, stores, recs);
+}
+
+/* 純計算：把三張表組成備份的形狀，方便測試 */
+function cloudToPayload(brands, stores, recs) {
+  if (!Array.isArray(brands) || !brands.length) throw new Error('雲端資料庫讀不到任何品牌，這次不同步');
+  const payload = { brands: [], data: {} };
+  brands.forEach(b => {
+    const p = Object.assign({}, b.payload || {}, { id: b.id });
+    if (b.deleted) p.deleted = true; else delete p.deleted;   // 以資料表的刪除欄為準（payload 裡殘留的舊標記不算）
+    payload.brands.push(p);
+    payload.data[b.id] = { records: [], opts: {} };
+  });
+  (stores || []).forEach(o => {
+    const d = payload.data[o.brand_id];
+    if (d && o.store && typeof o.store === 'object') d.opts.store = o.store;
+  });
+  (recs || []).forEach(r => {
+    const d = payload.data[r.brand_id];
+    if (d && r.payload && typeof r.payload === 'object') d.records.push(r.payload);
+  });
+  return payload;
+}
+
+/* 分頁讀完一張表（雲端一次最多回 1000 筆）。請雲端一起回總筆數（Content-Range），讀完核對：
+   就算雲端的單次上限被調得比 1000 小，也不會把「沒讀完」當成「讀完了」而把日曆上的預約刪掉。 */
+function cloudGetAll_(token, table, query) {
+  const PAGE = 1000;
+  const out = [];
+  let total = null;
+  for (let offset = 0, guard = 0; offset < 100000 && guard < 1000; offset = out.length, guard++) {
+    const resp = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/rest/v1/' + table + '?' + query +
+      '&limit=' + PAGE + '&offset=' + offset, {
+      muteHttpExceptions: true,
+      headers: { apikey: CONFIG.SUPABASE_KEY, Authorization: 'Bearer ' + token, Prefer: 'count=exact' }
+    });
+    const code = resp.getResponseCode();
+    if (code !== 200 && code !== 206) throw new Error('讀不到雲端資料庫（' + table + '），HTTP ' + code);
+    const rows = JSON.parse(resp.getContentText('UTF-8'));
+    if (!Array.isArray(rows)) throw new Error('雲端資料庫回傳格式不對（' + table + '），這次不同步');
+    const m = /\/(\d+)\s*$/.exec(String(headerOf_(resp, 'Content-Range') || ''));
+    if (m) total = Number(m[1]);
+    rows.forEach(x => out.push(x));
+    if (total !== null ? out.length >= total : rows.length < PAGE) break;
+    if (!rows.length) break;
+  }
+  if (total === null) throw new Error('雲端資料庫沒有回總筆數（' + table + '），這次不同步');
+  if (out.length !== total) throw new Error('雲端資料庫（' + table + '）只讀到 ' + out.length + '／' + total + ' 筆，這次不同步');
+  return out;
+}
+
+function headerOf_(resp, name) {
+  const h = resp.getHeaders() || {};
+  const k = Object.keys(h).filter(x => x.toLowerCase() === name.toLowerCase())[0];
+  return k ? h[k] : null;
+}
+
+/* 換登入憑證：先用存著的 ppRefresh；雲端明確說它失效才用 PP_PASSWORD 重新登入。
+   雲端暫時有問題（429、5xx、連不上）就這次不同步，不丟掉 ppRefresh、也不馬上改用密碼。密碼不寫進記錄。 */
+function cloudToken_() {
+  const props = PropertiesService.getScriptProperties();
+  const rt = props.getProperty('ppRefresh');
+  if (rt) {
+    const r = cloudAuth_('refresh_token', { refresh_token: rt });
+    if (r.ok) { props.setProperty('ppRefresh', r.refresh_token); return r.access_token; }
+    if (!r.rejected) throw new Error('雲端暫時換不了登入憑證（HTTP ' + r.code + '），這次不同步');
+    props.deleteProperty('ppRefresh');
+  }
+  const pw = props.getProperty('PP_PASSWORD');
+  if (!pw) throw new Error('還沒在「指令碼屬性」填 PP_PASSWORD（日曆帳號的密碼）');
+  const r = cloudAuth_('password', { email: CONFIG.CLOUD_EMAIL, password: pw });
+  if (r.ok) { props.setProperty('ppRefresh', r.refresh_token); return r.access_token; }
+  if (r.rejected) throw new Error('日曆帳號登入失敗（HTTP ' + r.code + '）：檢查 PP_PASSWORD 是不是跟帳號密碼一樣');
+  throw new Error('雲端暫時不能登入（HTTP ' + r.code + '），這次不同步');
+}
+
+/* 回 {ok, access_token, refresh_token} 或 {ok:false, rejected, code}。rejected＝雲端明確拒絕（400／401／403）。 */
+function cloudAuth_(grant, body) {
+  let resp;
+  try {
+    resp = UrlFetchApp.fetch(CONFIG.SUPABASE_URL + '/auth/v1/token?grant_type=' + grant, {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { apikey: CONFIG.SUPABASE_KEY },
+      payload: JSON.stringify(body)
+    });
+  } catch (e) {
+    return { ok: false, rejected: false, code: '連不上' };
+  }
+  const code = resp.getResponseCode();
+  if (code === 200) {
+    let j = null;
+    try { j = JSON.parse(resp.getContentText('UTF-8')); } catch (e) { j = null; }
+    if (j && j.access_token && j.refresh_token) return { ok: true, access_token: j.access_token, refresh_token: j.refresh_token };
+    return { ok: false, rejected: false, code: code };
+  }
+  return { ok: false, rejected: code === 400 || code === 401 || code === 403, code: code };
 }
 
 function getCalendar_() {
@@ -144,7 +263,7 @@ function applyToCalendar(cal, wanted, from, to) {
   /* 保險：備份讀到的預約是 0 筆、日曆上卻有，多半是讀錯，這次不刪 */
   const wantedCount = Object.keys(wanted).length;
   const managed = existing.filter(e => e.getTag(TAG)).length;
-  if (wantedCount === 0 && managed > 0) throw new Error('備份裡沒有任何預約，但日曆上有 ' + managed + ' 筆，先不動');
+  if (wantedCount === 0 && managed > 0) throw new Error('讀到的資料裡沒有任何預約，但日曆上有 ' + managed + ' 筆，先不動');
   Object.keys(wanted).forEach(k => { if (!seen[k]) ops.push(() => { createEvent_(cal, wanted[k]); res.created++; }); });
   ops.forEach((op, i) => { op(); if (i % 10 === 9) Utilities.sleep(500); });
   return res;

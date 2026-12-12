@@ -1,0 +1,134 @@
+package tw.lulu.pulipuli.widget
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/* 雲端資料（JSON）跟 Model 之間的轉換。存在手機上的快取也是這裡的格式：
+   {brands:[{id,name,short,bookSvc,slots,days}], bookings:[{brand,id,type,date,time,name,channel,plans,planNote,deposit}]} */
+object Codec {
+    private fun JSONObject.str(k: String): String = if (isNull(k)) "" else optString(k, "")
+
+    private fun items(a: JSONArray?): List<Item> {
+        if (a == null) return emptyList()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { o ->
+            val p = o.optDouble("price")
+            if (p.isNaN()) null else Item(o.str("name").take(100), p)
+        }
+    }
+
+    private fun strings(a: JSONArray?): List<String> =
+        if (a == null) emptyList() else (0 until a.length()).map { a.optString(it, "") }.filter { Rules.toMin(it) != null }
+
+    /* 雲端三張表 → 快取。已刪的店不要；預約表只留今天以後的日子（以前的用不到）。 */
+    fun buildCache(brandsJson: String, optionsJson: String, upcomingJson: String, todayYmd: String): JSONObject {
+        val opts = JSONArray(optionsJson)
+        val optByBrand = (0 until opts.length()).mapNotNull { opts.optJSONObject(it) }.associateBy { it.str("brand_id") }
+        val brandsOut = JSONArray()
+        val alive = HashSet<String>()
+        val rows = JSONArray(brandsJson)
+        val list = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
+            .filter { !it.optBoolean("deleted", false) && it.optJSONObject("payload")?.optBoolean("deleted", false) != true }
+            // 主店（b_main）排第一，其他照 id
+            .sortedWith(compareBy({ it.str("id") != "b_main" }, { it.str("id") }))
+        for (b in list) {
+            val id = b.str("id")
+            val p = b.optJSONObject("payload") ?: JSONObject()
+            val o = optByBrand[id]
+            val storeName = o?.optJSONObject("store")?.str("name") ?: ""
+            val sched = o?.optJSONObject("sched")
+            val daysIn = sched?.optJSONObject("days")
+            val daysOut = JSONObject()
+            if (daysIn != null) for (k in daysIn.keys()) {
+                if (k < todayYmd) continue
+                val d = daysIn.optJSONObject(k) ?: continue
+                val c = JSONObject().put("off", d.optBoolean("off", false))
+                d.optJSONArray("slots")?.let { c.put("slots", JSONArray(strings(it))) }
+                daysOut.put(k, c)
+            }
+            val svc = JSONArray()
+            items(o?.optJSONArray("bookSvc")).forEach { svc.put(JSONObject().put("name", it.name).put("price", it.price)) }
+            brandsOut.put(JSONObject()
+                .put("id", id)
+                .put("name", p.str("name").ifBlank { storeName })
+                .put("short", Rules.shortName(storeName, p.str("name")))
+                .put("bookSvc", svc)
+                .put("slots", JSONArray(sched?.optJSONArray("slots")?.let { strings(it) } ?: listOf("11:00", "15:00", "19:00")))
+                .put("days", daysOut))
+            alive.add(id)
+        }
+        val bookingsOut = JSONArray()
+        val rowsUp = JSONArray(upcomingJson).length()
+        recordsOf(upcomingJson).filter { it.brand in alive }.forEach { bookingsOut.put(toJson(it)) }
+        // 讀到上限：後面可能還有，小工具的「還有 N 筆」寫成「N 筆以上」
+        return JSONObject().put("brands", brandsOut).put("bookings", bookingsOut).put("truncated", rowsUp >= Config.UPCOMING_LIMIT)
+    }
+
+    /* 雲端 records 列（brand_id, id, payload）→ Booking。收入只留有預約時間的（檢查撞單用）。 */
+    fun recordsOf(body: String): List<Booking> {
+        val a = JSONArray(body)
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { row ->
+            val p = row.optJSONObject("payload") ?: return@mapNotNull null
+            if (p.optBoolean("deleted", false)) return@mapNotNull null
+            val type = p.str("type")
+            val brand = row.str("brand_id")
+            val id = row.str("id").ifBlank { p.str("id") }
+            when (type) {
+                "booking" -> Booking(brand, id, type, p.str("date"), p.str("time"), p.str("name"), p.str("channel"),
+                    items(p.optJSONArray("plans")).ifEmpty { listOfNotNull(p.optJSONObject("plan")?.let { items(JSONArray().put(it)).firstOrNull() }) },
+                    p.str("planNote"), p.optDouble("deposit", 0.0).takeIf { !it.isNaN() } ?: 0.0)
+                "income" -> Booking(brand, id, type, p.str("date"), p.str("bkTime"), p.str("customer"), p.str("bkChannel"),
+                    emptyList(), "", 0.0)
+                else -> null
+            }
+        }
+    }
+
+    fun toJson(b: Booking): JSONObject {
+        val plans = JSONArray()
+        b.plans.forEach { plans.put(JSONObject().put("name", it.name).put("price", it.price)) }
+        return JSONObject().put("brand", b.brand).put("id", b.id).put("type", b.type).put("date", b.date).put("time", b.time)
+            .put("name", b.name).put("channel", b.channel).put("plans", plans).put("planNote", b.planNote).put("deposit", b.deposit)
+    }
+
+    class Cache(val brands: List<Brand>, val bookings: List<Booking>, val truncated: Boolean = false)
+
+    fun readCache(json: String?): Cache? {
+        if (json == null) return null
+        return try {
+            val j = JSONObject(json)
+            val ba = j.optJSONArray("brands") ?: JSONArray()
+            val brands = (0 until ba.length()).mapNotNull { ba.optJSONObject(it) }.map { o ->
+                val days = HashMap<String, DayCfg>()
+                o.optJSONObject("days")?.let { d ->
+                    for (k in d.keys()) d.optJSONObject(k)?.let { c ->
+                        days[k] = DayCfg(c.optBoolean("off", false), c.optJSONArray("slots")?.let { strings(it) })
+                    }
+                }
+                Brand(o.str("id"), o.str("name"), o.str("short"), items(o.optJSONArray("bookSvc")),
+                    strings(o.optJSONArray("slots")), days)
+            }
+            val bk = j.optJSONArray("bookings") ?: JSONArray()
+            val bookings = (0 until bk.length()).mapNotNull { bk.optJSONObject(it) }.map { o ->
+                Booking(o.str("brand"), o.str("id"), o.str("type"), o.str("date"), o.str("time"), o.str("name"), o.str("channel"),
+                    items(o.optJSONArray("plans")), o.str("planNote"), o.optDouble("deposit", 0.0).takeIf { !it.isNaN() } ?: 0.0)
+            }
+            Cache(brands, bookings, j.optBoolean("truncated", false))
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /* 整數就存成整數（800，不是 800.0），跟網頁版存的一樣。 */
+    fun num(v: Double): Any = if (v == Math.floor(v) && !v.isInfinite() && Math.abs(v) < 1e15) v.toLong() else v
+
+    /* 新增預約要寫進雲端的內容：跟網頁版存預約的欄位一樣（index.html 的 save({type:'booking',…})）。 */
+    fun bookingPayload(id: String, date: String, updatedAt: Long, name: String, time: String, channel: String,
+                       plans: List<Item>, planNote: String, deposit: Double): JSONObject {
+        val pl = JSONArray()
+        plans.forEach { pl.put(JSONObject().put("name", it.name).put("price", num(it.price))) }
+        return JSONObject()
+            .put("id", id).put("type", "booking").put("date", date).put("updatedAt", updatedAt)
+            .put("name", name).put("time", time).put("channel", channel)
+            .put("plans", pl).put("planNote", planNote).put("deposit", if (deposit > 0) num(deposit) else 0)
+    }
+}
