@@ -55,7 +55,7 @@
 
   function keyOf(kind, brandId, id) { return kind + '|' + brandId + '|' + id; }
 
-  function newState() { return { v: 1, storeId: '', role: '', imported: false, shadow: {}, outbox: {}, conflicts: {}, lastPull: 0, lastFull: 0, maxRev: 0 }; }
+  function newState() { return { v: 1, storeId: '', role: '', imported: false, shadow: {}, outbox: {}, conflicts: {}, lastPull: 0, lastFull: 0, wm: {} }; }
 
   /* 本機資料 → 一筆一筆的項目。snapshot 格式同 App 的匯出 JSON：{brands:[...], data:{品牌id:{records,opts}}} */
   function collectEntities(snapshot) {
@@ -94,11 +94,34 @@
     return out;
   }
 
-  /* 這批雲端資料裡最大的版本號（只抓有變動的時候，下次從這裡之後抓） */
-  function maxRevision(ents) {
+  /* 這批雲端資料裡最大的版本號；給 kind 就只算那一種（brand、options、record） */
+  function maxRevision(ents, kind) {
     var m = 0;
-    Object.keys(ents).forEach(function (k) { if (ents[k].rev > m) m = ents[k].rev; });
+    Object.keys(ents).forEach(function (k) {
+      if (kind && ents[k].kind !== kind) return;
+      var r = Number(ents[k].rev) || 0;
+      if (r > m) m = r;
+    });
     return m;
+  }
+
+  /* 只抓有變動的起點（每種資料各自一組）：
+   * seen 是目前看過的最大版本號；safe 是「上一輪的 seen」，下次從 safe 之後抓。
+   * 多抓一輪的重疊，用來補「先拿到小版本號、比較晚才寫完」的資料；重複抓到的會因為版本相同直接略過。
+   * hold 為 true（這輪有資料因為品牌還沒到而沒寫進本機）時不往前推，下一輪會再抓到。 */
+  var KINDS = ['brand', 'options', 'record'];
+  function advanceWatermarks(state, cloud, hold) {
+    if (!isObj(state.wm)) state.wm = {};
+    if (hold) return;
+    KINDS.forEach(function (kind) {
+      var w = state.wm[kind] || { safe: 0, seen: 0 };
+      var m = Math.max(w.seen || 0, maxRevision(cloud, kind));
+      state.wm[kind] = { safe: w.seen || 0, seen: m };
+    });
+  }
+  function sinceFor(state, kind) {
+    var w = isObj(state.wm) && state.wm[kind];
+    return w ? (w.safe || 0) : 0;
   }
 
   function sortedKeys(obj) {
@@ -123,9 +146,9 @@
   function planPull(state, local, cloud, role, newId, opts) {
     /* opts.full === false：cloud 只有「版本號比上次大」的那幾筆（只抓有變動的），
      * 這時不能把「雲端沒有」當成「雲端沒這筆」，所以不做唯讀帳號的清除和空白品牌拿掉 */
-    var full = !(opts && opts.full === false);
-    var apply = [], remove = [], newConflicts = 0, overwritten = 0;
     var first = !state.lastPull;
+    var full = first || !(opts && opts.full === false);
+    var apply = [], remove = [], newConflicts = 0, overwritten = 0;
     var viewer = role !== 'owner';
     sortedKeys(cloud).forEach(function (key) {
       var c = cloud[key];
@@ -346,7 +369,8 @@
 
   var core = {
     canon: canon, hashStr: hashStr, hashOf: hashOf, keyOf: keyOf, newState: newState,
-    collectEntities: collectEntities, rowsToEntities: rowsToEntities, maxRevision: maxRevision, planPull: planPull, commitApplied: commitApplied, planPush: planPush,
+    collectEntities: collectEntities, rowsToEntities: rowsToEntities, maxRevision: maxRevision,
+    advanceWatermarks: advanceWatermarks, sinceFor: sinceFor, planPull: planPull, commitApplied: commitApplied, planPush: planPush,
     handleResult: handleResult, resolveConflict: resolveConflict, compareEntities: compareEntities,
     monthlyTotals: monthlyTotals, describe: describe
   };
@@ -474,12 +498,12 @@
       if (!rows || rows.length < PAGE) return out;
     }
   }
-  /* sinceRev 大於 0：只抓版本號比它大的（有變動的）資料 */
-  async function fetchCloud(sinceRev) {
-    var f = sinceRev > 0 ? '&revision=gt.' + Number(sinceRev) : '';
-    var b = await selectAll('brands', 'id,payload,deleted,revision' + f, 'id');
-    var o = await selectAll('brand_options', 'brand_id,payload,revision' + f, 'brand_id');
-    var r = await selectAll('records', 'brand_id,id,payload,deleted,revision' + f, 'brand_id,id');
+  /* since 是 {brand, options, record} 各自的起點；省略或 0 就整包抓那一種 */
+  async function fetchCloud(since) {
+    var f = function (kind) { var n = since ? Number(since[kind]) || 0 : 0; return n > 0 ? '&revision=gt.' + n : ''; };
+    var b = await selectAll('brands', 'id,payload,deleted,revision' + f('brand'), 'id');
+    var o = await selectAll('brand_options', 'brand_id,payload,revision' + f('options'), 'brand_id');
+    var r = await selectAll('records', 'brand_id,id,payload,deleted,revision' + f('record'), 'brand_id,id');
     return rowsToEntities(b, o, r);
   }
   async function loadMember() {
@@ -518,9 +542,10 @@
       setStatus('queued', '同步中…');
       if (!member || !member.imported) await loadMember();
       if (!member.imported) return;
-      var full = manual || openedFull || !state.lastFull || !state.maxRev || Date.now() - state.lastFull > FULL_EVERY_MS;
-      openedFull = false;
-      var cloud = await fetchCloud(full ? 0 : state.maxRev);
+      var now0 = Date.now();
+      /* 手機時間被往回調（現在比上次整包還早）也當成要整包 */
+      var full = manual || openedFull || !state.lastFull || now0 < state.lastFull || now0 - state.lastFull > FULL_EVERY_MS;
+      var cloud = await fetchCloud(full ? null : { brand: sinceFor(state, 'brand'), options: sinceFor(state, 'options'), record: sinceFor(state, 'record') });
       var before = adapter.snapshot();
       var plan = planPull(state, collectEntities(before), cloud, member.role, newId, { full: full });
       saveState();
@@ -530,10 +555,10 @@
         adapter.notify('這台手機第一次連上雲端，有 ' + (plan.overwritten + plan.dropBrands.length) + ' 筆跟雲端不同，已改用雲端的資料；這台原本的資料已先下載成備份檔。');
       }
       var changed = plan.apply.length || plan.remove.length || plan.dropBrands.length;
-      if (changed) applyAndCommit(plan.apply, { remove: plan.remove, dropBrands: plan.dropBrands });
+      var res = changed ? applyAndCommit(plan.apply, { remove: plan.remove, dropBrands: plan.dropBrands }) : null;
       state.lastPull = Date.now();
-      state.maxRev = Math.max(state.maxRev || 0, maxRevision(cloud));
-      if (full) state.lastFull = state.lastPull;
+      advanceWatermarks(state, cloud, !!(res && res.orphans));
+      if (full) { state.lastFull = state.lastPull; openedFull = false; }
       saveState();
       if (plan.newConflicts) adapter.notify('有 ' + plan.newConflicts + ' 筆資料這台和雲端都改過，請到設定 → 雲端同步選要留哪一個。');
       if (member.role === 'owner') await pushAll();
