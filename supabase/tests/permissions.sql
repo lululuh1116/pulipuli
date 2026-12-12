@@ -3,7 +3,7 @@
 \set ON_ERROR_STOP 1
 
 -- 測試資料：兩家店、四個帳號
-insert into auth.users values
+insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-00000000000a', 'owner@test'),
   ('00000000-0000-0000-0000-00000000000b', 'viewer@test'),
   ('00000000-0000-0000-0000-00000000000c', 'stranger@test'),
@@ -120,6 +120,7 @@ end $$;
 select pg_temp.eq((select count(*) from public.records), 1::bigint, 'owner 讀紀錄');
 select pg_temp.eq((select count(*) from public.stores), 1::bigint, 'owner 只看到自己的店');
 commit;
+reset request.jwt.claim.sub;   -- 在真的 Supabase 上整份包成一個交易跑時，這一段的設定不會留到後面
 
 -- ===== 3. viewer：讀得到、寫不了 =====
 begin;
@@ -167,7 +168,7 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 -- 測試店已經有資料（第 2 段寫的），先換一家新店測匯入
 reset role;
 insert into public.stores (id, name) values ('30000000-0000-0000-0000-000000000003', '匯入店');
-insert into auth.users values ('00000000-0000-0000-0000-00000000000e', 'import-owner@test');
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000e', 'import-owner@test');
 insert into private.members values ('30000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-00000000000e', 'owner', now());
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000e';

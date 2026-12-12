@@ -25,7 +25,7 @@ c="$(grep -E '^[0-9]+$' "$tmp/c")"; d="$(grep -E '^[0-9]+$' "$tmp/d")"
 
 # 3. 同一家店同時匯入兩次：只成功一次
 $PSQL -q -c "insert into public.stores (id, name) values ('40000000-0000-0000-0000-000000000004', '並行匯入店');
-  insert into auth.users values ('00000000-0000-0000-0000-00000000000f', 'conc@test');
+  insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000f', 'conc@test');
   insert into private.members values ('40000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-00000000000f', 'owner', now());"
 $PSQL -At -c "begin; $IMP select public.import_snapshot('{\"brands\":[{\"id\":\"k1\"}],\"data\":{\"k1\":{\"records\":[{\"id\":\"z1\"}]}}}')->>'status'; select pg_sleep(1.5); commit;" > "$tmp/e" 2>&1 &
 sleep 0.4
