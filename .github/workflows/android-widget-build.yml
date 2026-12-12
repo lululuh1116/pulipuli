@@ -1,0 +1,67 @@
+# PuliPuli 小工具（LULU 2026-12-13 Q38B、Q40A）：打包手機桌面小工具 App（APK）。做法照 ALAYA 小工具的打包流程。
+# 手動觸發（Actions → android-widget-build → Run workflow）時打包給手機裝；合併申請改到 android-widget/ 時只檢查能不能打包、測試有沒有過。
+# 不碰正式環境、不用任何付費服務（公開程式庫的 GitHub Actions 不收費）。
+# 簽章用 android-widget/app/pulipuli-widget-debug.keystore（只給這個自用 App 的除錯簽章），每次同一把，手機可以直接覆蓋更新。
+name: android-widget-build
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "android-widget/**"
+      - ".github/workflows/android-widget-build.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-widget-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.actor == 'lululuh1116'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android-widget
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: 測試
+        run: gradle --no-daemon testDebugUnitTest
+
+      - name: 打包 APK
+        run: gradle --no-daemon assembleRelease
+
+      - name: 檢查簽章並改檔名
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          SIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          echo "apksigner: $SIGNER"
+          "$SIGNER" verify --verbose --print-certs "$APK" 2>&1 | tee signer.txt
+          # 固定簽章的指紋；不一樣就表示簽章換掉了，手機會裝不上去（要先刪 App），直接讓流程失敗。
+          grep -q "certificate SHA-256 digest: 877bb52e456d45d2f9f6972ca5f27411e82e640b302519860cec7b036f8c6ceb" signer.txt
+          cp "$APK" PuliPuli-widget.apk
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: PuliPuli-widget
+          path: android-widget/PuliPuli-widget.apk
+          if-no-files-found: error
+          retention-days: 30

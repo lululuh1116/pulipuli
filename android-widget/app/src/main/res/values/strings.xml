@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PuliPuli 小工具</string>
+    <string name="widget_bookings_label">PuliPuli 預約</string>
+    <string name="widget_bookings_desc">兩家店的「+ 預約」，下面列今天起的預約</string>
+</resources>

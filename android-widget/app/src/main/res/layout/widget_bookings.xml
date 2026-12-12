@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 預約小工具（LULU 2026-12-13 Q40A，預設 4×3）：標題列（點了開網頁版）、兩家店的「+ 預約」按鈕（點了跳出新增小視窗）、
+     今天起的預約（一筆一行，點了跳出細節小視窗）。小工具本身不能放輸入框（Android 規定），所以用跳出的小視窗。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/widget_bg_img" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:src="@drawable/widget_bg" android:scaleType="fitXY" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+        android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="7dp" android:paddingBottom="8dp">
+        <LinearLayout android:id="@+id/bk_head" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="預約"
+                android:textSize="12sp" android:textStyle="bold" android:textColor="@color/widget_text" />
+            <TextView android:id="@+id/bk_status" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:gravity="end" android:textSize="9sp" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="36dp" android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/bk_btn0" style="@style/WidgetBtn" android:text="+ 預約" />
+            <TextView android:id="@+id/bk_btn1" style="@style/WidgetBtn" android:layout_marginStart="6dp" android:text="+ 預約" />
+        </LinearLayout>
+        <TextView android:id="@+id/bk_message" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:textSize="13sp" android:textColor="@color/widget_warn" android:visibility="gone" android:text="" />
+        <TextView android:id="@+id/bk_row0" style="@style/BookingRow" android:layout_marginTop="4dp" />
+        <TextView android:id="@+id/bk_row1" style="@style/BookingRow" />
+        <TextView android:id="@+id/bk_row2" style="@style/BookingRow" />
+        <TextView android:id="@+id/bk_row3" style="@style/BookingRow" />
+        <TextView android:id="@+id/bk_row4" style="@style/BookingRow" />
+        <TextView android:id="@+id/bk_row5" style="@style/BookingRow" />
+        <TextView android:id="@+id/bk_more" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="10sp" android:textColor="@color/widget_sub" android:visibility="gone" android:text="" />
+    </LinearLayout>
+</FrameLayout>

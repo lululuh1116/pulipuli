@@ -1,0 +1,88 @@
+package tw.lulu.pulipuli.widget
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/* 預約細節小視窗（LULU 2026-12-13 Q40A）：在小工具點一筆預約跳出來，只看不改。
+   要改、要結帳到網頁版做（「在 PuliPuli 打開」）。內容是小工具上一次更新時抓到的。 */
+class BookingDetailActivity : Activity() {
+    private val d by lazy { resources.displayMetrics.density }
+    private fun dp(v: Float) = (v * d).toInt()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val store = Store(this)
+        val cache = Codec.readCache(store.cacheJson)
+        val brandId = intent.getStringExtra(EXTRA_BRAND) ?: ""
+        val id = intent.getStringExtra(EXTRA_ID) ?: ""
+        val bk = cache?.bookings?.firstOrNull { it.brand == brandId && it.id == id }
+        val brand = cache?.brands?.firstOrNull { it.id == brandId }
+        setContentView(build(bk, brand))
+    }
+
+    private fun bg(color: Int, radius: Float) = GradientDrawable().apply { setColor(color); cornerRadius = radius * d }
+
+    private fun text(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+        text = s; textSize = size; setTextColor(color)
+        if (bold) typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+
+    private fun build(bk: Booking?, brand: Brand?): LinearLayout {
+        val c = { id: Int -> getColor(id) }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = bg(c(R.color.widget_bg), 16f)
+            setPadding(dp(18f), dp(16f), dp(18f), dp(14f))
+            layoutParams = ViewGroup.LayoutParams(dp(312f), ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        if (bk == null) {
+            root.addView(text("這筆預約已經不在接下來的預約裡（可能剛結帳、改期或刪除）。", 14f, c(R.color.widget_text)))
+        } else {
+            root.addView(text(bk.name.ifBlank { "客人" }, 18f, c(R.color.widget_text), bold = true))
+            val date = Fmt.parseDate(bk.date)?.let { Fmt.md(it) } ?: bk.date
+            val lines = listOf(
+                "店" to (brand?.short ?: ""),
+                "時間" to (date + if (bk.time.isNotEmpty()) " " + bk.time else "（沒填時間）"),
+                "管道" to bk.channel,
+                "項目" to Rules.plansText(bk.plans),
+                "款式細節" to bk.planNote,
+                "訂金" to (if (bk.deposit > 0) Fmt.money(bk.deposit) else ""),
+            ).filter { it.second.isNotBlank() }
+            lines.forEach { (k, v) ->
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6f), 0, 0) }
+                row.addView(text(k, 13f, c(R.color.widget_sub)), LinearLayout.LayoutParams(dp(72f), ViewGroup.LayoutParams.WRAP_CONTENT))
+                row.addView(text(v, 14f, c(R.color.widget_text)), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                root.addView(row)
+            }
+        }
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(16f), 0, 0) }
+        buttons.addView(text("在 PuliPuli 打開", 14f, c(R.color.app_btn_text), bold = true).apply {
+            gravity = Gravity.CENTER
+            background = bg(c(R.color.brand), 8f)
+            setOnClickListener {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Config.WEB_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                finish()
+            }
+        }, LinearLayout.LayoutParams(0, dp(42f), 1f))
+        buttons.addView(text("關閉", 14f, c(R.color.widget_text)).apply {
+            gravity = Gravity.CENTER
+            background = bg(c(R.color.chip_off), 8f)
+            setOnClickListener { finish() }
+        }, LinearLayout.LayoutParams(dp(80f), dp(42f)).apply { marginStart = dp(8f) })
+        root.addView(buttons)
+        return root
+    }
+
+    companion object {
+        const val EXTRA_BRAND = "brand_id"
+        const val EXTRA_ID = "record_id"
+    }
+}

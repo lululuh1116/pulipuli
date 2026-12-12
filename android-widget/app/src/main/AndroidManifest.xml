@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 連雲端資料庫 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 背景更新只在有網路時跑 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 手機重新開機後，背景更新排程照樣在 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- allowBackup=false：登入憑證和客人資料不進手機備份 -->
+    <application
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="false"
+        android:usesCleartextTraffic="false"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 新增預約小視窗：從小工具的「+ 預約」跳出來，浮在桌面上 -->
+        <activity
+            android:name=".BookingEntryActivity"
+            android:exported="false"
+            android:theme="@style/PopupTheme"
+            android:excludeFromRecents="true"
+            android:taskAffinity="tw.lulu.pulipuli.widget.entry"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+
+        <!-- 預約細節小視窗：在小工具點一筆預約跳出來 -->
+        <activity
+            android:name=".BookingDetailActivity"
+            android:exported="false"
+            android:theme="@style/DetailTheme"
+            android:excludeFromRecents="true"
+            android:taskAffinity="tw.lulu.pulipuli.widget.detail" />
+
+        <receiver
+            android:name=".BookingWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_bookings_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_bookings_info" />
+        </receiver>
+
+        <service
+            android:name=".RefreshJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+    </application>
+</manifest>
