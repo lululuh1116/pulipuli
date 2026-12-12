@@ -106,7 +106,9 @@ async function waitUntil(fn, ms = 6000) {
     await p0.route('https://app.test/**', route => {
       const u = new URL(route.request().url());
       const f = u.pathname === '/' ? 'index.html' : u.pathname.slice(1);
-      route.fulfill({ status: 200, contentType: f.endsWith('.js') ? 'application/javascript' : 'text/html', body: fs.readFileSync(path.join(ROOT, f), 'utf8') });
+      let body0 = fs.readFileSync(path.join(ROOT, f), 'utf8');
+      if (f === 'cloud.js') body0 = body0.replace(/var CONFIG = \{[^}]*\};/, "var CONFIG = { url: '', key: '' };");   /* 模擬沒填設定的版本 */
+      route.fulfill({ status: 200, contentType: f.endsWith('.js') ? 'application/javascript' : 'text/html', body: body0 });
     });
     await p0.route(/^(?!https:\/\/app\.test).*/, r => r.abort());
     await p0.goto('https://app.test/');
@@ -127,7 +129,7 @@ async function waitUntil(fn, ms = 6000) {
     const u = new URL(route.request().url());
     const f = u.pathname === '/' ? 'index.html' : u.pathname.slice(1);
     let body = fs.readFileSync(path.join(ROOT, f), 'utf8');
-    if (f === 'cloud.js') body = body.replace("var CONFIG = { url: '', key: '' };", "var CONFIG = { url: '" + FAKE + "', key: 'sb_publishable_test' };");
+    if (f === 'cloud.js') body = body.replace(/var CONFIG = \{[^}]*\};/, "var CONFIG = { url: '" + FAKE + "', key: 'sb_publishable_test' };");
     route.fulfill({ status: 200, contentType: f.endsWith('.js') ? 'application/javascript' : 'text/html', body });
   });
   await page.route(FAKE + '/**', r => fake.handle(r));
@@ -235,7 +237,7 @@ async function waitUntil(fn, ms = 6000) {
     const u = new URL(route.request().url());
     const f = u.pathname === '/' ? 'index.html' : u.pathname.slice(1);
     let body = fs.readFileSync(path.join(ROOT, f), 'utf8');
-    if (f === 'cloud.js') body = body.replace("var CONFIG = { url: '', key: '' };", "var CONFIG = { url: '" + FAKE + "', key: 'sb_publishable_test' };");
+    if (f === 'cloud.js') body = body.replace(/var CONFIG = \{[^}]*\};/, "var CONFIG = { url: '" + FAKE + "', key: 'sb_publishable_test' };");
     route.fulfill({ status: 200, contentType: f.endsWith('.js') ? 'application/javascript' : 'text/html', body });
   });
   await p2.route(FAKE + '/**', r => fake.handle(r));

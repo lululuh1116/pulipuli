@@ -12,7 +12,7 @@
   'use strict';
 
   /* 填入 Supabase 專案網址與公開金鑰（publishable key，本來就會放在網頁裡，不是機密）後才會啟用 */
-  var CONFIG = { url: '', key: '' };
+  var CONFIG = { url: 'https://ckyabndeyzvyxbuatugg.supabase.co', key: 'sb_publishable_M_JSNK7ksnj989CAkJoWPQ_iu92Kp-F' };
 
   var LS_STATE = 'pp_cloud_state';
   var LS_SESS = 'pp_cloud_session';
