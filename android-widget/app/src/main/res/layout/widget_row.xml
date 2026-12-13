@@ -7,6 +7,9 @@
         android:scaleType="fitCenter" android:importantForAccessibility="no" />
     <TextView android:id="@+id/row_time" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:textSize="13sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
+    <TextView android:id="@+id/row_time_hl" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:textSize="13sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text=""
+        android:visibility="gone" />
     <TextView android:id="@+id/row_name" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
         android:layout_marginStart="8dp" android:textSize="13sp" android:textColor="@color/widget_text" android:singleLine="true"
         android:ellipsize="end" android:text="" />

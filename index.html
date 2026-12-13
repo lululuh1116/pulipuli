@@ -3559,14 +3559,27 @@ function openSettings(tab){
 }
 
 /* ===== 桌面小工具分頁（只有在 App 裡；LULU 2026-12-13 Q53A） ===== */
-let widgetMsg='';
-/* App 做完事情（登入、立即更新）回報到這裡 */
+/* App 做完事情（登入、立即更新、登出）回報到這裡（審查 #1245：訊息不留到下一次） */
 window.__ppApp=function(type,data){
-  if(type==='login')widgetMsg=data.ok?'小工具已登入':data.message;
-  if(type==='refresh')widgetMsg=data.message;
-  if(widgetMsg)toast(widgetMsg);
-  if(curSetTab==='widget'&&$('#setSheet').classList.contains('show'))openSettings('widget');
+  let msg='';
+  if(type==='login')msg=data.ok?'小工具已登入':data.message;
+  if(type==='refresh')msg=data.message;
+  if(msg)toast(msg);
+  if(curSetTab==='widget'&&$('#setSheet').classList.contains('show'))reopenWidgetTab();
 };
+/* App 的返回鍵：先關掉最上面打開的面板，沒有面板才離開 App（審查 #1245） */
+window.__ppAppBack=function(){
+  const masks=[...document.querySelectorAll('[id$="Mask"].show')];
+  if(!masks.length)return false;
+  masks[masks.length-1].click();
+  return true;
+};
+/* 重畫「桌面小工具」分頁但不跳回最上面（審查 #1245） */
+function reopenWidgetTab(){
+  const sc=$('#setBody'); const y=sc?sc.scrollTop:0;
+  openSettings('widget');
+  if(sc)sc.scrollTop=y;
+}
 function buildWidgetTab(body){
   let st={};
   try{st=JSON.parse(PPApp.widgetState()||'{}');}catch(e){}
@@ -3589,8 +3602,9 @@ function buildWidgetTab(body){
     const go=cloudBtn('登入小工具',true);
     go.onclick=()=>{
       if(!em.value.trim()||!pw.value){toast('請輸入 email 和密碼');return;}
-      go.disabled=true;widgetMsg='登入中…';
+      go.disabled=true;
       try{PPApp.login(em.value.trim(),pw.value);}catch(e){go.disabled=false;}
+      setTimeout(()=>{go.disabled=false;},20000);   /* App 沒回應也不會一直鎖住 */
       pw.value='';toast('登入中…');
     };
     const r=document.createElement('div');r.className='btn-row';r.appendChild(go);c1.appendChild(r);
@@ -3599,7 +3613,7 @@ function buildWidgetTab(body){
   /* 外觀 */
   const c2=blk('🌗 小工具外觀');
   const r2=row();
-  [['跟隨系統',0],['淺色',1],['深色',2]].forEach(([l,v])=>{const b=btn(l,st.theme===v);b.onclick=()=>{PPApp.setTheme(v);openSettings('widget');};r2.appendChild(b);});
+  [['跟隨系統',0],['淺色',1],['深色',2]].forEach(([l,v])=>{const b=btn(l,st.theme===v);b.onclick=()=>{PPApp.setTheme(v);reopenWidgetTab();};r2.appendChild(b);});
   c2.appendChild(r2);
 
   /* 顏色 */
@@ -3609,7 +3623,7 @@ function buildWidgetTab(body){
       const d=document.createElement('button');
       d.title=p.name;d.setAttribute('aria-label',p.name);
       d.style.cssText='width:30px;height:30px;border-radius:50%;border:none;background:'+p.color+';'+(String(cur).toUpperCase()===p.color.toUpperCase()?'outline:3px solid #333;outline-offset:2px':'');
-      d.onclick=()=>{onPick(p.color);openSettings('widget');};
+      d.onclick=()=>{onPick(p.color);reopenWidgetTab();};
       r.appendChild(d);
     });
     c.appendChild(r);
@@ -3634,7 +3648,7 @@ function buildWidgetTab(body){
   if(st.fetchedAt)note(c5,'上次更新：'+new Date(st.fetchedAt).toLocaleString('zh-TW',{hour12:false})+(st.lastError?'（最近一次更新失敗：'+st.lastError+'）':''));
   const up=cloudBtn('立即更新',true);
   up.disabled=!st.loggedIn;
-  up.onclick=()=>{up.disabled=true;toast('更新中…');PPApp.refreshNow();};
+  up.onclick=()=>{up.disabled=true;toast('更新中…');PPApp.refreshNow();setTimeout(()=>{up.disabled=false;},20000);};
   const r5=document.createElement('div');r5.className='btn-row';r5.appendChild(up);c5.appendChild(r5);
 }
 

@@ -49,16 +49,21 @@ class BookingListService : RemoteViewsService() {
             val row = rows.getOrNull(position) ?: return rv
             val logo = Logos.round(context, row.bk.brand)
             if (logo != null) {
+                rv.setInt(R.id.row_logo, "setColorFilter", 0)   // 格子會重複用：清掉上一列的染色（審查 #1245）
                 rv.setImageViewBitmap(R.id.row_logo, logo)
             } else {
                 rv.setImageViewResource(R.id.row_logo, R.drawable.dot)
                 rv.setInt(R.id.row_logo, "setColorFilter", row.brandColor)
             }
-            rv.setTextViewText(R.id.row_time, row.head)
+            // 今天的預約用那家店的顏色標出來：另一個文字元件（格子重複用時，一般的那個不會留著店家色；審查 #1245）
+            val hl = row.headColor != null
+            rv.setViewVisibility(R.id.row_time, if (hl) android.view.View.GONE else android.view.View.VISIBLE)
+            rv.setViewVisibility(R.id.row_time_hl, if (hl) android.view.View.VISIBLE else android.view.View.GONE)
+            rv.setTextViewText(if (hl) R.id.row_time_hl else R.id.row_time, row.head)
+            if (hl) rv.setTextColor(R.id.row_time_hl, row.headColor!!)
             rv.setTextViewText(R.id.row_name, row.name)
             val f = forced
-            // 今天的預約用那家店的顏色標出來
-            if (row.headColor != null) rv.setTextColor(R.id.row_time, row.headColor) else if (f != null) rv.setTextColor(R.id.row_time, f.text)
+            if (!hl && f != null) rv.setTextColor(R.id.row_time, f.text)
             if (f != null) rv.setTextColor(R.id.row_name, f.text)
             rv.setOnClickFillInIntent(R.id.row_root, Intent()
                 .putExtra(BookingDetailActivity.EXTRA_BRAND, row.bk.brand)

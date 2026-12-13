@@ -144,7 +144,7 @@ object Codec {
        服務項目沒動就留原本的寫法（價格、舊格式都不變）。 */
     fun mergeEdit(base: JSONObject, fresh: JSONObject, keepPlans: Boolean): JSONObject {
         val out = JSONObject(base.toString())
-        for (k in listOf("id", "type", "date", "updatedAt", "name", "time", "channel", "planNote", "deposit")) out.put(k, fresh.get(k))
+        for (k in listOf("id", "type", "date", "updatedAt", "name", "time", "channel", "planNote", "deposit")) if (fresh.has(k)) out.put(k, fresh.get(k))
         if (!keepPlans) { out.put("plans", fresh.getJSONArray("plans")); out.remove("plan") }
         return out
     }

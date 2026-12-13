@@ -61,6 +61,7 @@ class BookingEntryActivity : Activity() {
     private var baseRevision: Long = 0L
     private var basePayload: JSONObject? = null
     private var originalPlans: List<String> = emptyList()
+    private var loadFailed = false
     private val isEdit: Boolean get() = editId != null
     private var sending = false
     private var done = false
@@ -114,7 +115,8 @@ class BookingEntryActivity : Activity() {
         if (isEdit) cache.bookings.firstOrNull { it.brand == brandId && it.id == editId }?.let { fill(it) }
         render()
         if (pending != null) showPendingPrompt() else loadDay(date.toString())
-        if (isEdit) loadRecord()
+        // 有上一筆還不確定的，先處理那筆；放棄後才讀要改的這筆（審查 #1245）
+        if (isEdit && pending == null) loadRecord()
     }
 
     private fun alive() = !isFinishing && !isDestroyed
@@ -236,6 +238,7 @@ class BookingEntryActivity : Activity() {
                     done -> finish()
                     sending -> Unit
                     pending != null -> resend()
+                    isEdit && basePayload == null -> if (loadFailed) loadRecord()
                     else -> submit()
                 }
             }
@@ -270,6 +273,7 @@ class BookingEntryActivity : Activity() {
         renderChannels()
         renderServices()
         val locked = sending || pending != null || done || (isEdit && basePayload == null)
+        saveButton.isEnabled = !(isEdit && basePayload == null && !loadFailed && pending == null && !done)
         setEnabledDeep(form, !locked)
         saveButton.alpha = if (sending) 0.5f else 1f
         saveButton.background = bg(tint(), 23f)
@@ -277,6 +281,7 @@ class BookingEntryActivity : Activity() {
         saveButton.text = when {
             done -> "關閉"
             pending != null -> "再送一次（不會存兩筆）"
+            isEdit && basePayload == null && loadFailed -> "重新讀取"
             isEdit && basePayload == null -> "讀取中…"
             isEdit -> "存修改"
             else -> "存"
@@ -394,6 +399,7 @@ class BookingEntryActivity : Activity() {
     private fun loadRecord() {
         val bid = brandId
         val id = editId ?: return
+        loadFailed = false
         Thread {
             val r = Api.record(applicationContext, bid, id)
             main.post {
@@ -403,19 +409,23 @@ class BookingEntryActivity : Activity() {
                         val row = try { org.json.JSONArray(r.body).optJSONObject(0) } catch (e: Exception) { null }
                         val payload = row?.optJSONObject("payload")
                         val bk = row?.takeIf { !it.optBoolean("deleted", false) }?.let { Codec.recordsOf(org.json.JSONArray().put(it).toString()).firstOrNull() }
-                        if (row == null || payload == null || bk == null || bk.type != "booking") {
+                        val rev = row?.optLong("revision", 0L) ?: 0L
+                        if (row != null && rev <= 0L) {
+                            loadFailed = true   // 讀不到版本：不讓存（不然會被當成新增；審查 #1245）
+                            showMessage("讀不到這筆預約的版本，請按「重新讀取」。")
+                        } else if (row == null || payload == null || bk == null || bk.type != "booking") {
                             done = true
                             showMessage("這筆預約已經不在了（可能剛結帳、改期或刪除）。")
                         } else if (pending == null) {
-                            baseRevision = row.optLong("revision", 0L)
+                            baseRevision = rev
                             basePayload = payload
                             fill(bk)
                             showMessage(null)
                             loadDay(date.toString())
                         }
                     }
-                    is Api.Result.LoginNeeded -> showMessage("登入失效，請打開 App 重新登入")
-                    else -> showMessage("讀不到這筆預約的最新內容，請稍後再打開一次。")
+                    is Api.Result.LoginNeeded -> { loadFailed = true; showMessage("登入失效，請打開 App 重新登入") }
+                    else -> { loadFailed = true; showMessage("讀不到這筆預約的最新內容，請按「重新讀取」。") }
                 }
                 render()
             }
@@ -466,7 +476,7 @@ class BookingEntryActivity : Activity() {
         val now = System.currentTimeMillis()
         val fresh = Codec.bookingPayload(editId ?: Rules.newId(now), date.toString(), now,
             name, time, currentChannel(), chosen.values.toList(), noteView.text.toString().trim(), deposit())
-        val snap = basePayload?.let { base -> Codec.mergeEdit(base, fresh, keepPlans = chosen.keys.toList() == originalPlans) } ?: fresh
+        val snap = basePayload?.let { base -> Codec.mergeEdit(base, fresh, keepPlans = chosen.keys.toSet() == originalPlans.toSet() && chosen.size == originalPlans.size) } ?: fresh
         val bid = brandId
         sending = true
         showMessage("檢查這天的預約…")
