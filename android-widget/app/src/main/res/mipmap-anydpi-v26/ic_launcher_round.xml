@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App 圖示（LULU 2026-12-13）：PuliPuli 拉噗噗 LOGO 的海兔（LULU 自己畫的 PULIPULI拉噗噗.ai，裁掉下面的字）。 -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/icon_art_bg" />
+    <foreground android:drawable="@drawable/ic_launcher_art" />
+</adaptive-icon>

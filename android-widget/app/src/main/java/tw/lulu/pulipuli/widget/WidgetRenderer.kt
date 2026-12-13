@@ -149,12 +149,14 @@ object WidgetRenderer {
             val b = brands.getOrNull(i)
             if (!canAdd || b == null) { rv.setViewVisibility(btn, View.INVISIBLE); return@forEachIndexed }
             rv.setViewVisibility(btn, View.VISIBLE)
-            chip(BTN_BG[i])
+            // 按鈕用那家店的顏色（LULU 2026-12-13），字照底色亮度選黑或白
+            val bc = colorOf[b.id] ?: store.accent
+            rv.setInt(BTN_BG[i], "setColorFilter", bc)
             val logo = Logos.load(context, b.id)
             rv.setViewVisibility(BTN_LOGO[i], if (logo != null) View.VISIBLE else View.GONE)
             if (logo != null) rv.setImageViewBitmap(BTN_LOGO[i], logo)
             rv.setTextViewText(BTN_TEXT[i], if (logo != null) "+ 預約" else "+ ${b.short} 預約")
-            text(BTN_TEXT[i])
+            rv.setTextColor(BTN_TEXT[i], Look.onColor(bc))
             val intent = Intent(context, BookingEntryActivity::class.java)
                 .putExtra(BookingEntryActivity.EXTRA_BRAND, b.id)
                 .putExtra(BookingEntryActivity.EXTRA_DATE, selected ?: "")
