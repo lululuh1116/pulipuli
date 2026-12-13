@@ -105,6 +105,13 @@ class BookingEntryActivity : Activity() {
 
     private fun brand(): Brand = brands.first { it.id == brandId }
 
+    /* 小視窗的顏色跟著目前選的店走（LULU 2026-12-13：顏色跟兩家店的標準色）。 */
+    private fun colorOf(id: String): Int {
+        val i = brands.indexOfFirst { it.id == id }
+        return if (i < 0) store.accent else Look.brandColor(store, brands[i], i)
+    }
+    private fun tint(): Int = colorOf(brandId)
+
     /* ---------- 畫面 ---------- */
 
     private fun bg(color: Int, radius: Float) = GradientDrawable().apply { setColor(color); cornerRadius = radius * d }
@@ -140,9 +147,9 @@ class BookingEntryActivity : Activity() {
         layoutParams = lp(4f)
     }
 
-    private fun chip(label: String, on: Boolean, dim: Boolean = false, onClick: () -> Unit) = text(label, 13f,
-        if (on) Look.onColor(store.accent) else getColor(if (dim) R.color.app_line else R.color.widget_text), bold = on).apply {
-        background = bg(if (on) store.accent else getColor(R.color.chip_off), 7f)
+    private fun chip(label: String, on: Boolean, dim: Boolean = false, color: Int = tint(), onClick: () -> Unit) = text(label, 13f,
+        if (on) Look.onColor(color) else getColor(if (dim) R.color.app_line else R.color.widget_text), bold = on).apply {
+        background = bg(if (on) color else getColor(R.color.chip_off), 7f)
         setPadding(dp(11f), dp(6f), dp(11f), dp(6f))
         setOnClickListener { if (isEnabled) onClick() }
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f) }
@@ -202,9 +209,9 @@ class BookingEntryActivity : Activity() {
         messageView = text("", 13f, c(R.color.widget_warn)).apply { visibility = View.GONE; layoutParams = lp(10f) }
         root.addView(messageView)
 
-        saveButton = text("存", 16f, Look.onColor(store.accent), bold = true).apply {
+        saveButton = text("存", 16f, Look.onColor(tint()), bold = true).apply {
             gravity = Gravity.CENTER
-            background = bg(store.accent, 9f)
+            background = bg(tint(), 9f)
             setOnClickListener {
                 when {
                     done -> finish()
@@ -235,7 +242,7 @@ class BookingEntryActivity : Activity() {
 
     private fun render() {
         brandRow.removeAllViews()
-        brands.forEach { b -> brandRow.addView(chip(b.short, b.id == brandId) { brandId = b.id; chosen.clear(); render() }) }
+        brands.forEach { b -> brandRow.addView(chip(b.short, b.id == brandId, color = colorOf(b.id)) { brandId = b.id; chosen.clear(); render() }) }
         renderDate()
         renderTimes()
         renderChannels()
@@ -243,6 +250,8 @@ class BookingEntryActivity : Activity() {
         val locked = sending || pending != null || done
         setEnabledDeep(form, !locked)
         saveButton.alpha = if (sending) 0.5f else 1f
+        saveButton.background = bg(tint(), 9f)
+        saveButton.setTextColor(Look.onColor(tint()))
         saveButton.text = when {
             done -> "關閉"
             pending != null -> "再送一次（不會存兩筆）"

@@ -155,7 +155,7 @@ object WidgetRenderer {
             val logo = Logos.load(context, b.id)
             rv.setViewVisibility(BTN_LOGO[i], if (logo != null) View.VISIBLE else View.GONE)
             if (logo != null) rv.setImageViewBitmap(BTN_LOGO[i], logo)
-            rv.setTextViewText(BTN_TEXT[i], if (logo != null) "+ 預約" else "+ ${b.short} 預約")
+            rv.setTextViewText(BTN_TEXT[i], "+ ${b.short} 預約")   // 有 LOGO 也寫店名（LULU 2026-12-13）
             rv.setTextColor(BTN_TEXT[i], Look.onColor(bc))
             val intent = Intent(context, BookingEntryActivity::class.java)
                 .putExtra(BookingEntryActivity.EXTRA_BRAND, b.id)
