@@ -8,17 +8,20 @@ import java.io.File
 import java.security.MessageDigest
 
 /* 店家 LOGO（LULU 2026-12-13：兩家店前面放 LOGO）。來源是網頁版「基本資料」上傳的 LOGO（雲端 brand_options 的 store.logo，
-   data:image/...;base64,...）。抓到後縮成 96px 存成 App 自己資料夾裡的 PNG；小工具和小視窗從這裡讀。LOGO 不是機密，不加密。 */
+   data:image/...;base64,...）。抓到後縮成 96px 存成 App 自己資料夾裡的 PNG；小工具和小視窗從這裡讀。LOGO 不是機密，不加密。
+   審查 #1241：大圖先量尺寸再降採樣解碼，避免記憶體不足閃退；檔名用店家 id 的雜湊，不會撞名。 */
 object Logos {
     private const val SIZE = 96
+    private const val MAX_DATA_URL = 4 * 1024 * 1024   // 超過約 3MB 的圖片不處理
+    private const val BAD = "bad:"
     private val memo = HashMap<String, Bitmap?>()
 
-    private fun file(context: Context, brandId: String): File {
-        val safe = brandId.replace(Regex("[^A-Za-z0-9_]"), "_")
-        return File(File(context.filesDir, "logos").apply { mkdirs() }, "$safe.png")
-    }
+    private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
-    /* dataUrl 是 null 或空字串：這家店沒有 LOGO，刪掉舊的。內容沒變就不重寫。 */
+    private fun file(context: Context, brandId: String): File =
+        File(File(context.filesDir, "logos").apply { mkdirs() }, sha(brandId).take(32) + ".png")
+
+    /* dataUrl 是 null 或空字串：這家店沒有 LOGO，刪掉舊的。內容沒變就不重寫；同一張壞圖不重試。 */
     fun save(context: Context, store: Store, brandId: String, dataUrl: String?) {
         val f = file(context, brandId)
         if (dataUrl.isNullOrBlank()) {
@@ -27,19 +30,34 @@ object Logos {
             synchronized(memo) { memo.remove(brandId) }
             return
         }
-        val hash = MessageDigest.getInstance("SHA-256").digest(dataUrl.toByteArray()).joinToString("") { "%02x".format(it) }
-        if (hash == store.logoHash(brandId) && f.exists()) return
-        val comma = dataUrl.indexOf(',')
-        if (!dataUrl.startsWith("data:image/") || comma < 0) return
-        val bytes = try { Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT) } catch (e: Exception) { return }
-        val src = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return
-        val scale = SIZE.toFloat() / maxOf(src.width, src.height)
-        val bmp = if (scale < 1f) Bitmap.createScaledBitmap(src, maxOf(1, (src.width * scale).toInt()), maxOf(1, (src.height * scale).toInt()), true) else src
+        val hash = sha(dataUrl)
+        val old = store.logoHash(brandId)
+        if ((old == hash && f.exists()) || old == BAD + hash) return
+        val bmp = decode(dataUrl)
+        if (bmp == null) { store.saveLogoHash(brandId, BAD + hash); return }
         val tmp = File(f.parentFile, f.name + ".tmp")
-        tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        tmp.renameTo(f)
+        val ok = try { tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } } catch (e: Exception) { false }
+        if (!ok || !(tmp.renameTo(f) || (f.delete() && tmp.renameTo(f)))) { tmp.delete(); return }
         store.saveLogoHash(brandId, hash)
         synchronized(memo) { memo[brandId] = bmp }
+    }
+
+    private fun decode(dataUrl: String): Bitmap? {
+        val comma = dataUrl.indexOf(',')
+        if (!dataUrl.startsWith("data:image/") || comma < 0 || dataUrl.length > MAX_DATA_URL) return null
+        val bytes = try { Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT) } catch (e: Exception) { return null }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= SIZE) sample *= 2
+        val src = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        if (src.width <= 0 || src.height <= 0) return null
+        val scale = SIZE.toFloat() / maxOf(src.width, src.height)
+        if (scale >= 1f) return src
+        val out = Bitmap.createScaledBitmap(src, maxOf(1, (src.width * scale).toInt()), maxOf(1, (src.height * scale).toInt()), true)
+        if (out !== src) src.recycle()
+        return out
     }
 
     fun load(context: Context, brandId: String): Bitmap? = synchronized(memo) {
@@ -50,8 +68,10 @@ object Logos {
         b
     }
 
-    fun clearAll(context: Context) {
+    /* 登出時清掉（換帳號不留前一個帳號的 LOGO）。 */
+    fun clearAll(context: Context, store: Store) {
         synchronized(memo) { memo.clear() }
         File(context.filesDir, "logos").listFiles()?.forEach { it.delete() }
+        store.clearLogoHashes()
     }
 }

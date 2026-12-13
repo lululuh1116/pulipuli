@@ -219,6 +219,7 @@ class MainActivity : Activity() {
         val access = synchronized(Session.lock) {
             val a = store.accessToken
             store.clearLogin(Store.STATE_LOGGED_OUT)
+            Logos.clearAll(applicationContext, store)
             a
         }
         WidgetRenderer.updateAll(applicationContext)
@@ -283,7 +284,7 @@ class MainActivity : Activity() {
         val input = EditText(this).apply {
             setText(Look.hex(current)); textSize = 14f; isSingleLine = true
             setTextColor(getColor(R.color.widget_text))
-            filters = arrayOf(android.text.InputFilter.LengthFilter(7))
+            filters = arrayOf(android.text.InputFilter.LengthFilter(12))
             background = getDrawable(R.drawable.app_input)
             setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
             layoutParams = android.widget.LinearLayout.LayoutParams(dp(120f), -2)

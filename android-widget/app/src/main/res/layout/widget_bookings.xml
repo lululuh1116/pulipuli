@@ -51,6 +51,8 @@
                         android:textSize="10sp" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" />
                     <TextView android:id="@+id/wk_num0" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_numz0" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" android:visibility="gone" />
                     <TextView android:id="@+id/wk_dot0" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="8sp" android:singleLine="true" android:text="" />
                 </LinearLayout>
@@ -65,6 +67,8 @@
                         android:textSize="10sp" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" />
                     <TextView android:id="@+id/wk_num1" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_numz1" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" android:visibility="gone" />
                     <TextView android:id="@+id/wk_dot1" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="8sp" android:singleLine="true" android:text="" />
                 </LinearLayout>
@@ -79,6 +83,8 @@
                         android:textSize="10sp" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" />
                     <TextView android:id="@+id/wk_num2" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_numz2" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" android:visibility="gone" />
                     <TextView android:id="@+id/wk_dot2" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="8sp" android:singleLine="true" android:text="" />
                 </LinearLayout>
@@ -93,6 +99,8 @@
                         android:textSize="10sp" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" />
                     <TextView android:id="@+id/wk_num3" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_numz3" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" android:visibility="gone" />
                     <TextView android:id="@+id/wk_dot3" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="8sp" android:singleLine="true" android:text="" />
                 </LinearLayout>
@@ -107,6 +115,8 @@
                         android:textSize="10sp" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" />
                     <TextView android:id="@+id/wk_num4" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_numz4" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" android:visibility="gone" />
                     <TextView android:id="@+id/wk_dot4" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="8sp" android:singleLine="true" android:text="" />
                 </LinearLayout>
@@ -121,6 +131,8 @@
                         android:textSize="10sp" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" />
                     <TextView android:id="@+id/wk_num5" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_numz5" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" android:visibility="gone" />
                     <TextView android:id="@+id/wk_dot5" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="8sp" android:singleLine="true" android:text="" />
                 </LinearLayout>
@@ -135,6 +147,8 @@
                         android:textSize="10sp" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" />
                     <TextView android:id="@+id/wk_num6" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_numz6" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" android:visibility="gone" />
                     <TextView android:id="@+id/wk_dot6" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="8sp" android:singleLine="true" android:text="" />
                 </LinearLayout>

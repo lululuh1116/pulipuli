@@ -24,6 +24,8 @@ object WidgetRenderer {
     private val CELL_RING = intArrayOf(R.id.wk_ring0, R.id.wk_ring1, R.id.wk_ring2, R.id.wk_ring3, R.id.wk_ring4, R.id.wk_ring5, R.id.wk_ring6)
     private val CELL_DAY = intArrayOf(R.id.wk_day0, R.id.wk_day1, R.id.wk_day2, R.id.wk_day3, R.id.wk_day4, R.id.wk_day5, R.id.wk_day6)
     private val CELL_NUM = intArrayOf(R.id.wk_num0, R.id.wk_num1, R.id.wk_num2, R.id.wk_num3, R.id.wk_num4, R.id.wk_num5, R.id.wk_num6)
+    // 0 筆和「休」用的灰字版本（跟隨系統時靠 colors.xml 換色，不用程式寫死顏色）
+    private val CELL_NUMZ = intArrayOf(R.id.wk_numz0, R.id.wk_numz1, R.id.wk_numz2, R.id.wk_numz3, R.id.wk_numz4, R.id.wk_numz5, R.id.wk_numz6)
     private val CELL_DOT = intArrayOf(R.id.wk_dot0, R.id.wk_dot1, R.id.wk_dot2, R.id.wk_dot3, R.id.wk_dot4, R.id.wk_dot5, R.id.wk_dot6)
     private val BTN = intArrayOf(R.id.bk_btn0, R.id.bk_btn1)
     private val BTN_BG = intArrayOf(R.id.bk_btn_bg0, R.id.bk_btn_bg1)
@@ -59,10 +61,10 @@ object WidgetRenderer {
     private fun openApp(context: Context) = activity(context, 1, Intent(context, MainActivity::class.java))
 
     /* 能放幾筆：看高度。留白約 15dp、標題 18、七格 52、按鈕 42、說明 18、「還有」16，每筆 24。 */
-    private fun rowsFor(options: Bundle?): Int {
+    private fun rowsFor(options: Bundle?, hasButtons: Boolean): Int {
         val h = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) ?: 0
         if (h <= 0) return 4
-        return ((h - 15 - 18 - 52 - 42 - 18 - 16) / 24).coerceIn(0, ROW.size)
+        return ((h - 15 - 18 - 52 - (if (hasButtons) 42 else 0) - 18 - 16) / 24).coerceIn(0, ROW.size)
     }
 
     private fun colored(text: String, color: Int): CharSequence =
@@ -117,7 +119,7 @@ object WidgetRenderer {
         val colorOf = brands.withIndex().associate { (i, b) -> b.id to Look.brandColor(store, b, i) }
         val shortOf = brands.associate { it.id to it.short }
         val today = Fmt.today()
-        val selected = store.selectedDay?.takeIf { it <= today.plusDays(6).toString() }
+        val selected = store.selectedDay?.let { Fmt.parseDate(it) }?.takeIf { !it.isBefore(today) && !it.isAfter(today.plusDays(6)) }?.toString()
 
         // ---- 七格 ----
         rv.setViewVisibility(R.id.wk_strip, View.VISIBLE)
@@ -126,8 +128,12 @@ object WidgetRenderer {
             chip(CELL_BG[i])
             rv.setTextViewText(CELL_DAY[i], if (i == 0) "今天" else "${day.date.dayOfMonth} ${WEEK[day.date.dayOfWeek.value - 1]}")
             sub(CELL_DAY[i])
-            rv.setTextViewText(CELL_NUM[i], if (day.off) "休" else day.total.toString())
-            if (forced != null || day.off || day.total == 0) rv.setTextColor(CELL_NUM[i], if (day.off || day.total == 0) pal.sub else pal.text)
+            val dim = day.off || day.total == 0
+            val numId = if (dim) CELL_NUMZ[i] else CELL_NUM[i]
+            rv.setViewVisibility(CELL_NUM[i], if (dim) View.GONE else View.VISIBLE)
+            rv.setViewVisibility(CELL_NUMZ[i], if (dim) View.VISIBLE else View.GONE)
+            rv.setTextViewText(numId, if (day.off) "休" else day.total.toString())
+            if (dim) sub(numId) else text(numId)
             val dots = SpannableStringBuilder()
             day.counts.forEachIndexed { bi, n ->
                 val c = colorOf[brands[bi].id] ?: Look.PINK
@@ -173,7 +179,7 @@ object WidgetRenderer {
             else -> "${Fmt.dayLabel(selected, today)} 的預約・再點一次那格回到全部"
         })
         if (selected == null && list.isEmpty()) rv.setTextViewText(R.id.bk_label, "今天起還沒有預約")
-        val max = rowsFor(options)
+        val max = rowsFor(options, canAdd)
         ROW.forEachIndexed { i, rowId ->
             val bk = list.getOrNull(i)
             if (i >= max || bk == null) { rv.setViewVisibility(rowId, View.GONE); return@forEachIndexed }
@@ -207,7 +213,9 @@ object WidgetRenderer {
     /* 點七格的某一天：選它；已經選了就取消。 */
     fun toggleDay(context: Context, ymd: String?) {
         val store = Store(context)
-        store.selectedDay = if (ymd == null || ymd == store.selectedDay) null else ymd
+        // 廣播是對外開放的：只收合法日期，而且要在今天起七天內
+        val d = Fmt.parseDate(ymd)?.takeIf { val t = Fmt.today(); !it.isBefore(t) && !it.isAfter(t.plusDays(6)) }?.toString()
+        store.selectedDay = if (d == null || d == store.selectedDay) null else d
         updateAll(context)
     }
 }

@@ -141,6 +141,10 @@ class Store(context: Context) {
         prefs.edit().apply { if (h == null) remove(K_LOGO_HASH + brandId) else putString(K_LOGO_HASH + brandId, h) }.commit()
     }
 
+    fun clearLogoHashes() {
+        prefs.edit().apply { prefs.all.keys.filter { it.startsWith(K_LOGO_HASH) }.forEach { remove(it) } }.commit()
+    }
+
     /* 新增預約小視窗記住上次用的管道（下次預設選它）。 */
     var lastChannel: String
         get() = prefs.getString(K_LAST_CHANNEL, null) ?: ""

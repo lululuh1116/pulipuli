@@ -66,7 +66,7 @@ object Codec {
     /* 雲端 brand_options（有 store）→ 每家店的 LOGO（data URL；沒有的是 null）。 */
     fun logosOf(optionsJson: String): Map<String, String?> {
         val a = JSONArray(optionsJson)
-        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.associate { o ->
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.str("brand_id").isNotBlank() }.associate { o ->
             o.str("brand_id") to o.optJSONObject("store")?.let { st -> if (st.isNull("logo")) null else st.optString("logo", "").ifBlank { null } }
         }
     }

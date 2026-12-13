@@ -40,7 +40,7 @@ object Refresher {
                 store.saveCache(cache, now)
             }
             // 店家 LOGO：跟著店家設定一起抓，有變才重存（壞掉的 LOGO 不影響其他資料）
-            try { Codec.logosOf(bodies[1]).forEach { (id, url) -> Logos.save(context, store, id, url) } } catch (e: Exception) { }
+            try { Codec.logosOf(bodies[1]).forEach { (id, url) -> Logos.save(context, store, id, url) } } catch (e: Throwable) { }
             Outcome.Ok
         } catch (e: Exception) {
             Outcome.Failed("雲端回的資料看不懂")
