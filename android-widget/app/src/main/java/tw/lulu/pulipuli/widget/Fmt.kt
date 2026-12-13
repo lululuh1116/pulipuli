@@ -50,7 +50,10 @@ object Fmt {
     fun plain(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else v.toString()
 
     /* 財務頁：$12,800（四捨五入到元，加千分位）。 */
-    fun moneyK(v: Double): String = (if (v < 0) "-$" else "$") + String.format(java.util.Locale.US, "%,d", Math.round(Math.abs(v)))
+    fun moneyK(v: Double): String {
+        val n = Math.round(v)   // 先四捨五入再看正負（-0.1 不會變成 -$0）
+        return (if (n < 0) "-$" else "$") + String.format(java.util.Locale.US, "%,d", Math.abs(n))
+    }
 
     fun money(v: Double): String = "$" + (if (v == Math.floor(v)) v.toLong().toString() else v.toString())
 }

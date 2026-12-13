@@ -414,6 +414,7 @@ main{padding:14px 16px 120px;max-width:560px;margin:0 auto}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 /* 線條圖示（LULU 2026-12-13 Q57A：表情符號都換成跟 ALAYA 一樣的線條圖示；跟文字同色） */
 svg.i{width:1.15em;height:1.15em;vertical-align:-.2em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none;margin-right:.22em}
+svg.i.solo{margin-right:0}
 .rec-li .ic svg.i{width:19px;height:19px;margin:0;color:var(--brown)}
 .gear-btn svg.i{width:22px;height:22px;margin:0}
 .calc-keys svg.i{margin:0}
@@ -602,7 +603,7 @@ svg.i{width:1.15em;height:1.15em;vertical-align:-.2em;fill:none;stroke:currentCo
   <div class="sp-inner">
     <div class="sp-head">
       <span style="font-weight:800;font-size:15px">預約表預覽</span>
-      <button class="mini-btn" id="spClose">✕</button>
+      <button class="mini-btn" id="spClose" aria-label="關閉"><svg class="i solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     <div class="sp-imgwrap"><img id="spImg" alt="預約表預覽"></div>
     <div class="sp-foot">
@@ -675,30 +676,39 @@ const PP_ICONS={
   layers:'<path d="M12 4 3.5 8.5 12 13l8.5-4.5z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/>',
   refresh:'<path d="M19.5 9A8 8 0 0 0 5 7.5M4.5 15A8 8 0 0 0 19 16.5"/><path d="M19.5 4v5h-5M4.5 20v-5h5"/>'
 };
-const EMO_IC={'🖼':'image','☁':'cloud','⚠':'alert','📅':'calendar','💤':'moon','⚙':'gear','💖':'heart','✕':'x','🎨':'palette',
-  '👀':'eye','✨':'sparkle','✎':'pencil','✏':'pencil','✓':'check','📍':'pin','📊':'chart','📝':'note','📖':'book','🏠':'home',
+/* ✕ ✓ ✎ 不在這裡（客人名字、項目名稱可能打到，例如「2 ✕ 卸甲」）；程式自己用到的地方直接寫 ic()（審查 #1246） */
+const EMO_IC={'🖼':'image','☁':'cloud','⚠':'alert','📅':'calendar','💤':'moon','⚙':'gear','💖':'heart','🎨':'palette',
+  '👀':'eye','✨':'sparkle','✏':'pencil','📍':'pin','📊':'chart','📝':'note','📖':'book','🏠':'home',
   '✅':'checkCircle','🕒':'clock','🕐':'clock','💅':'nail','🧾':'receipt','🗑':'trash','💰':'coins','⌫':'backspace','📱':'phone',
   '🔐':'lock','🌗':'contrast','🪟':'layers','🔄':'refresh','🥇':'#1','🥈':'#2','🥉':'#3','🟢':'.g','🟡':'.y','🔴':'.r','⚪':'.w'};
 const EMO_RE=new RegExp('('+Object.keys(EMO_IC).map(k=>k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')[\uFE0E\uFE0F]?','gu');
-const EMO_ANY=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{231A}-\u{23FF}\u{232B}][\uFE0E\uFE0F]?\s?/gu;
+const EMO_ANY=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{26FF}\u{2728}\u{270F}\u{2705}\u{2B50}\u{231A}-\u{23FF}][\uFE0E\uFE0F]? ?/gu;
 function ic(name){return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">'+(PP_ICONS[name]||'')+'</svg>';}
-function emoNode(name){
+const _icNode={};
+function emoNode(name,solo){
   if(name[0]==='#'){const m=document.createElement('span');m.className='medal m'+name[1];m.textContent=name[1];return m;}
   if(name[0]==='.'){const d=document.createElement('span');d.className='st-dot '+name[1];return d;}
-  const t=document.createElement('template');t.innerHTML=ic(name);return t.content.firstChild;
+  /* 同一個圖示只解析一次，之後複製（審查 #1246：長清單比較快） */
+  if(!_icNode[name]){const t=document.createElement('template');t.innerHTML=ic(name);_icNode[name]=t.content.firstChild;}
+  const n=_icNode[name].cloneNode(true);
+  if(solo)n.setAttribute('class','i solo');   /* 只有圖示的按鈕：不留右邊空隙 */
+  return n;
 }
 function stripEmoji(t){return String(t==null?'':t).replace(EMO_ANY,'').replace(/^\s+/,'');}
 function iconizeText(node){
   const v=node.nodeValue;
+  EMO_RE.lastIndex=0;
   if(!v||!EMO_RE.test(v))return;
   EMO_RE.lastIndex=0;
   const p=node.parentNode;
-  if(!p||/^(SCRIPT|STYLE|TEXTAREA|OPTION|TITLE)$/.test(p.nodeName)||p.closest&&p.closest('svg'))return;
+  if(!p||/^(SCRIPT|STYLE|TEXTAREA|OPTION|TITLE)$/.test(p.nodeName)||p.closest&&p.closest('svg')||p.isContentEditable)return;
+  const solo=p.childNodes.length===1&&v.replace(EMO_RE,'').trim()==='';
+  EMO_RE.lastIndex=0;
   const frag=document.createDocumentFragment();
   let last=0,m;
   while((m=EMO_RE.exec(v))){
     if(m.index>last)frag.appendChild(document.createTextNode(v.slice(last,m.index)));
-    frag.appendChild(emoNode(EMO_IC[m[1]]));
+    frag.appendChild(emoNode(EMO_IC[m[1]],solo));
     last=m.index+m[0].length;
     if(v[last]===' ')last++;   /* 圖示後面原本留給表情符號的空格不要 */
   }
@@ -1118,7 +1128,7 @@ function openBrandSheet(){
     const t=document.createElement('span'); t.className='nm'; t.textContent=nm;
     row.appendChild(av); row.appendChild(t);
     if(b.id===curBrand){
-      const tag=document.createElement('span'); tag.className='tag'; tag.textContent='使用中 ✓';
+      const tag=document.createElement('span'); tag.className='tag'; tag.innerHTML='使用中 '+ic('check');
       row.appendChild(tag);
     }else{
       const cnt=loadJSON(K_REC(b.id),[]).filter(r=>r&&!r.deleted&&REC_TYPES.indexOf(r.type)>=0).length;
@@ -1710,7 +1720,7 @@ function renderDayPanel(){
       const chipsW=document.createElement('div'); chipsW.className='chips';
       effSlots(selDate).forEach(t=>{
         const ch=document.createElement('button'); ch.className='chip on';
-        ch.innerHTML=esc(t)+'　✕';
+        ch.innerHTML=esc(t)+'　'+ic('x');
         ch.onclick=()=>{
           const cur=effSlots(selDate).filter(x=>x!==t);
           opts.sched.days[selDate]={slots:cur};
@@ -1753,7 +1763,8 @@ function renderDayPanel(){
   const all=live().filter(r=>r.date===selDate);
   let bks=all.filter(r=>r.type==='booking');
   if(dualView)bks=bks.concat(otherBookings(selDate,true));
-  bks.sort((a,b)=>(a.time||'99').localeCompare(b.time||'99'));
+  /* 別家已結帳的收入，時間存在 bkTime（審查 #1246） */
+  bks.sort((a,b)=>(a.time||a.bkTime||'99').localeCompare(b.time||b.bkTime||'99'));
   const others=all.filter(r=>r.type!=='booking').sort((a,b)=>a.updatedAt-b.updatedAt);
   const rs=bks.concat(others);
   if(!rs.length){
@@ -2824,7 +2835,7 @@ function buildExpAdmin(){
     const chipsW=document.createElement('div'); chipsW.className='chips';
     opts.expCats[cat].forEach(name=>{
       const ch=document.createElement('button'); ch.className='chip on';
-      ch.innerHTML=esc(name)+'　✕';
+      ch.innerHTML=esc(name)+'　'+ic('x');
       ch.onclick=()=>{
         opts.expCats[cat]=opts.expCats[cat].filter(x=>x!==name);
         exSel.items=exSel.items.filter(x=>x!==name);
@@ -3896,8 +3907,8 @@ function buildLookTab(body){
         'background:'+S.cream+';border:3px solid '+(on?S.btn:'var(--line)')+';'+
         'box-shadow:'+(on?'0 0 0 3px rgba(131,135,195,.25)':'var(--shadow-sm)')+';cursor:pointer';
       const lite=btnTextColor(S.cream)==='#FFF9F2';
-      const editIcon=item.builtin?'':'<span class="set-edit" data-id="'+item.id+'" title="編輯這套配色" style="cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:rgba(255,255,255,.35);border:1.5px solid rgba(255,255,255,.7);font-size:13px;flex:none">✎</span>';
-      b.innerHTML='<div style="display:flex;align-items:center;gap:4px;font-weight:800;font-size:14px;color:'+(lite?'#FFF9F2':S.brown)+'"><span style="flex:1">'+esc(S.name)+(on?'　✓':'')+'</span>'+editIcon+'</div>'+
+      const editIcon=item.builtin?'':'<span class="set-edit" data-id="'+item.id+'" title="編輯這套配色" style="cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:rgba(255,255,255,.35);border:1.5px solid rgba(255,255,255,.7);font-size:13px;flex:none">'+ic('pencil')+'</span>';
+      b.innerHTML='<div style="display:flex;align-items:center;gap:4px;font-weight:800;font-size:14px;color:'+(lite?'#FFF9F2':S.brown)+'"><span style="flex:1">'+esc(S.name)+(on?'　'+ic('check'):'')+'</span>'+editIcon+'</div>'+
         '<div style="display:flex;gap:5px;margin-top:8px">'+[S.btn,S.brown,S.brownSoft,S.bk,S.milk].map(swatch).join('')+'</div>';
       b.onclick=(e)=>{
         if(e.target.classList&&e.target.classList.contains('set-edit')){
@@ -3926,7 +3937,7 @@ function buildLookTab(body){
   /* 若目前選的是自訂 SET，給編輯／刪除 */
   const cur=customSets().find(c=>c.id===theme.set);
   if(cur){
-    const ed=document.createElement('button'); ed.className='mini-btn'; ed.textContent='✎ 編輯';
+    const ed=document.createElement('button'); ed.className='mini-btn'; ed.innerHTML=ic('pencil')+'編輯';
     ed.onclick=()=>openColorEditor(cur.id);
     const del=document.createElement('button'); del.className='mini-btn'; del.textContent='🗑 刪除';
     del.onclick=()=>{
@@ -4103,7 +4114,7 @@ function renderSchedCfg(){
   const slotChips=document.createElement('div'); slotChips.className='chips';
   opts.sched.slots.slice().sort().forEach(t=>{
     const ch=document.createElement('button'); ch.className='chip on';
-    ch.innerHTML=esc(t)+'　✕';
+    ch.innerHTML=esc(t)+'　'+ic('x');
     ch.onclick=()=>{
       opts.sched.slots=opts.sched.slots.filter(x=>x!==t);
       saveSched(); renderSchedCfg(); renderSchedPage();
@@ -4172,7 +4183,7 @@ function renderSchedCfg(){
   cpBtns.appendChild(dupSched);
   const curSched=customSets().find(c=>c.id===opts.sched.themeSet);
   if(curSched){
-    const edS=document.createElement('button'); edS.className='mini-btn'; edS.textContent='✎ 編輯這套';
+    const edS=document.createElement('button'); edS.className='mini-btn'; edS.innerHTML=ic('pencil')+'編輯這套';
     edS.onclick=()=>openColorEditor(curSched.id,'sched');
     cpBtns.appendChild(edS);
   }

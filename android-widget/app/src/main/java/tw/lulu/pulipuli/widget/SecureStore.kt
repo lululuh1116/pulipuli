@@ -88,6 +88,11 @@ class Store(context: Context) {
     }
 
     fun clearLogin(state: String) {
+        // 登出：上週紀錄、財務、讀取紀錄、看到哪一週哪個月一起清（審查 #1246）
+        prefs.edit().apply {
+            prefs.all.keys.filter { it.startsWith(K_EXTRA_TRY) || it.startsWith(K_EXTRA_FAIL) }.forEach { remove(it) }
+            remove(K_WEEK_OFFSET); remove(K_FIN_MONTH); remove(K_TAB)
+        }.commit()
         prefs.edit()
             .remove(K_ACCESS).remove(K_REFRESH).remove(K_ACCESS_EXP).remove(K_ROLE)
             .remove(K_CACHE).remove(K_FETCHED_AT).remove(K_LAST_ERROR).remove(K_LAST_ATTEMPT_AT).remove(K_PENDING)
@@ -170,6 +175,17 @@ class Store(context: Context) {
     fun saveExtra(json: String) { prefs.edit().putString(K_EXTRA, Crypto.encrypt(json)).commit() }
     fun extraTriedAt(key: String): Long = prefs.getLong(K_EXTRA_TRY + key, 0L)
     fun saveExtraTried(key: String, at: Long) { prefs.edit().putLong(K_EXTRA_TRY + key, at).commit() }
+    /* 最近一次讀失敗的那組（例 w2026-12-06、m2026-12）；讀成功就清掉。畫面用來顯示「讀不到，點一下重試」。 */
+    fun extraFailed(key: String): Boolean = prefs.getBoolean(K_EXTRA_FAIL + key, false)
+    fun saveExtraFailed(key: String, failed: Boolean) {
+        prefs.edit().apply { if (failed) putBoolean(K_EXTRA_FAIL + key, true) else remove(K_EXTRA_FAIL + key) }.commit()
+    }
+
+    /* 換週、換月是「從今天算起」：隔天打開回到這週、這個月（審查 #1246：跨午夜不會卡在舊的那一週）。 */
+    fun resetViewIfNewDay(today: String) {
+        if (prefs.getString(K_VIEW_DAY, null) == today) return
+        prefs.edit().putString(K_VIEW_DAY, today).putInt(K_WEEK_OFFSET, 0).putInt(K_FIN_MONTH, 0).remove(K_SELECTED_DAY).commit()
+    }
 
     /* 新增預約小視窗記住上次用的管道（下次預設選它）。 */
     var lastChannel: String
@@ -209,5 +225,7 @@ class Store(context: Context) {
         private const val K_COMMISSION_ON = "commission_on"
         private const val K_EXTRA = "extra_enc"
         private const val K_EXTRA_TRY = "extra_try_"
+        private const val K_EXTRA_FAIL = "extra_fail_"
+        private const val K_VIEW_DAY = "view_day"
     }
 }

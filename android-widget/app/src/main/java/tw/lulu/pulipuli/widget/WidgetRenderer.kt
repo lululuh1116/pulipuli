@@ -22,6 +22,7 @@ object WidgetRenderer {
     const val ACTION_TAB = "tw.lulu.pulipuli.widget.TAB"            // 預約／財務（EXTRA_TAB）
     const val ACTION_MONTH = "tw.lulu.pulipuli.widget.MONTH"        // 財務頁換月（EXTRA_STEP ±1）
     const val ACTION_COMMISSION = "tw.lulu.pulipuli.widget.COMMISSION"   // 扣抽成開關
+    const val ACTION_RETRY = "tw.lulu.pulipuli.widget.RETRY"        // 讀不到時點一下重試
     const val EXTRA_DAY = "day"
     const val EXTRA_STEP = "step"
     const val EXTRA_TAB = "tab"
@@ -48,6 +49,7 @@ object WidgetRenderer {
     fun updateAll(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
         val store = Store(context)
+        store.resetViewIfNewDay(Fmt.today().toString())
         val cache = Codec.readCache(store.cacheJson)
         val all = ids(context)
         for (id in all) manager.updateAppWidget(id, views(context, store, cache, id))
@@ -88,15 +90,20 @@ object WidgetRenderer {
         val end = start.plusDays(6)
         val sel = selectedDay(store, today)
         val past = if (start.isBefore(today)) Extra.pastWeek(store, start) else null
-        val loading = start.isBefore(today) && past == null
+        val failed = start.isBefore(today) && past == null && store.extraFailed(Extra.weekKey(start))
+        val loading = start.isBefore(today) && past == null && !failed
         val up = Rules.upcoming(cache.bookings, today)
+        // 未來的週超過手上讀到的範圍（預約太多被截斷）：提醒一下，不要讓人以為那週是空的
+        val beyond = cache.truncated && up.isNotEmpty() && start.toString() > up.last().date
         if (sel != null) {
             val d = LocalDate.parse(sel)
             val items = if (d.isBefore(today)) (past?.let { Rules.pastDay(it, sel) } ?: emptyList()) else up.filter { it.date == sel }
+            val what = if (d.isBefore(today)) "紀錄" else "預約"
             val label = when {
+                d.isBefore(today) && failed -> "${Fmt.dayLabel(sel, today)} 讀不到，點這裡重試"
                 d.isBefore(today) && loading -> "${Fmt.dayLabel(sel, today)} 讀取中…"
-                items.isEmpty() -> "${Fmt.dayLabel(sel, today)} 沒有預約・再點一次那格回到全部"
-                else -> "${Fmt.dayLabel(sel, today)} 的預約・再點一次那格回到全部"
+                items.isEmpty() -> "${Fmt.dayLabel(sel, today)} 沒有$what・再點一次那格回到全部"
+                else -> "${Fmt.dayLabel(sel, today)} 的$what・再點一次那格回到全部"
             }
             return ListState(label, items)
         }
@@ -106,10 +113,13 @@ object WidgetRenderer {
             .sortedWith(compareBy({ it.date }, { Rules.toMin(it.time) ?: 24 * 60 }, { it.name }))
         val items = pastItems + up.filter { it.date in s..e }
         val range = "${start.monthValue}/${start.dayOfMonth}–${end.monthValue}/${end.dayOfMonth}"
+        val what = if (start.isBefore(today)) "紀錄" else "預約"
         return ListState(when {
+            failed -> "$range 讀不到，點這裡重試"
             loading -> "$range 讀取中…"
-            items.isEmpty() -> "$range 沒有預約"
-            else -> "$range 的預約"
+            beyond -> "$range 的預約可能沒列全，請看網頁版"
+            items.isEmpty() -> "$range 沒有$what"
+            else -> "$range 的$what"
         }, items)
     }
 
@@ -247,6 +257,7 @@ object WidgetRenderer {
         val list = ls.items
         rv.setViewVisibility(R.id.bk_label, View.VISIBLE)
         rv.setTextViewText(R.id.bk_label, ls.label)
+        rv.setOnClickPendingIntent(R.id.bk_label, broadcast(context, 240, Intent(ACTION_RETRY)))
         // 列表交給 BookingListService（可以上下滑）
         rv.setViewVisibility(R.id.bk_list, if (list.isEmpty()) View.GONE else View.VISIBLE)
         val svc = Intent(context, BookingListService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
@@ -287,7 +298,9 @@ object WidgetRenderer {
         rv.setTextViewText(R.id.fin_cm_text, if (on) "開" else "關")
         rv.setTextColor(R.id.fin_cm_text, if (on) Look.onColor(store.accent) else pal.sub)
         rv.setOnClickPendingIntent(R.id.fin_cm_btn, broadcast(context, 232, Intent(ACTION_COMMISSION)))
+        // 合計算全部的店（畫面最多列兩家；審查 #1246）
         var tIn = 0.0; var tEx = 0.0; var tCnt = 0
+        brands.forEach { b -> data?.sums?.get(b.id)?.let { s -> tIn += if (on) s.net else s.gross; tEx += s.expense; tCnt += s.count } }
         FIN_ROW.forEachIndexed { i, rowId ->
             val b = brands.getOrNull(i)
             if (b == null) { rv.setViewVisibility(rowId, View.GONE); return@forEachIndexed }
@@ -301,7 +314,6 @@ object WidgetRenderer {
                 listOf(FIN_IN[i], FIN_EX[i], FIN_CNT[i]).forEach { rv.setTextViewText(it, "…") }
             } else {
                 val inc = if (on) s.net else s.gross
-                tIn += inc; tEx += s.expense; tCnt += s.count
                 val inText = SpannableStringBuilder(Fmt.moneyK(inc))
                 if (on && s.commission > 0) {
                     val extra = "\n已扣抽成 " + Fmt.moneyK(s.commission.toDouble())
@@ -322,12 +334,14 @@ object WidgetRenderer {
         rv.setTextViewText(R.id.fin_cntt, if (data == null) "…" else "$tCnt 人")
         listOf(R.id.fin_namet, R.id.fin_int, R.id.fin_ext, R.id.fin_cntt).forEach { text(it) }
         val note = when {
+            data == null && store.extraFailed(Extra.monthKey(ym)) -> "讀不到（沒有網路？），點這裡重試"
             data == null -> "讀取中…"
             data.truncated -> "這個月的紀錄太多，數字可能不完整，請以網頁版報表為準。"
             else -> null
         }
         rv.setViewVisibility(R.id.fin_note, if (note == null) View.GONE else View.VISIBLE)
         rv.setTextViewText(R.id.fin_note, note ?: "")
+        rv.setOnClickPendingIntent(R.id.fin_note, broadcast(context, 241, Intent(ACTION_RETRY)))
     }
 
     /* 點七格的某一天：選它；已經選了就取消。 */
@@ -337,6 +351,7 @@ object WidgetRenderer {
         val start = Extra.weekStart(Fmt.today(), store.weekOffset)
         val d = Fmt.parseDate(ymd)?.takeIf { !it.isBefore(start) && !it.isAfter(start.plusDays(6)) }?.toString()
         store.selectedDay = if (d == null || d == store.selectedDay) null else d
+        store.widgetTab = Store.TAB_BOOKING   // 在財務頁點某一天：回到預約，才看得到那天（審查 #1246）
         updateAll(context)
     }
 

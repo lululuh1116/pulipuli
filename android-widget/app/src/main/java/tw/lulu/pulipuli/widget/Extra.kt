@@ -40,7 +40,26 @@ object Extra {
         return MonthData(m.optLong("at", 0L), m.optBoolean("truncated", false), sums)
     }
 
-    /* 目前畫面需要、但還沒有（或太舊）的資料：去雲端讀。會連網路，不能在畫面執行緒呼叫。讀到了回傳 true。 */
+    fun weekKey(start: LocalDate) = "w$start"
+    fun monthKey(ym: YearMonth) = "m$ym"
+
+    /* 抽成設定的指紋：網頁版改了抽成設定，財務頁就重算（審查 #1246）。 */
+    private fun cfgOf(brands: List<Brand>): String = brands.joinToString("|") { b -> b.id + ":" + b.commission.toString() }
+
+    /* 目前畫面需不需要去雲端讀（不連網路，很快）。 */
+    fun needs(context: Context): Boolean {
+        val store = Store(context)
+        if (!store.loggedIn) return false
+        val cache = Codec.readCache(store.cacheJson) ?: return false
+        val today = Fmt.today()
+        val now = System.currentTimeMillis()
+        val start = weekStart(today, store.weekOffset)
+        if (start.isBefore(today) && weekStale(store, start, today, now)) return true
+        return store.widgetTab == Store.TAB_FINANCE && monthStale(store, cache.brands, month(today, store.financeMonthOffset), today, now)
+    }
+
+    /* 目前畫面需要、但還沒有（或太舊）的資料：去雲端讀。會連網路，不能在畫面執行緒呼叫。
+       force：不管快取多新、不管剛失敗過，都重讀（背景更新、點「重試」用）。有變動（讀到或失敗）回傳 true。 */
     fun ensure(context: Context, force: Boolean = false): Boolean = synchronized(lock) {
         val store = Store(context)
         if (!store.loggedIn) return false
@@ -56,39 +75,52 @@ object Extra {
 
     private fun tooSoon(store: Store, key: String, now: Long, force: Boolean) = !force && now - store.extraTriedAt(key) < RETRY_MS
 
-    private fun fetchWeek(context: Context, store: Store, start: LocalDate, today: LocalDate, now: Long, force: Boolean): Boolean {
-        val key = "w" + start
-        val have = root(store).optJSONObject("weeks")?.optJSONObject(start.toString())
+    private fun weekStale(store: Store, start: LocalDate, today: LocalDate, now: Long): Boolean {
+        val have = root(store).optJSONObject("weeks")?.optJSONObject(start.toString()) ?: return true
         val end = minOf(start.plusDays(6), today.minusDays(1))
         val fresh = if (end.isBefore(today.minusDays(1))) OLD_FRESH_MS else FRESH_MS
-        if (have != null && now - have.optLong("at", 0L) < fresh) return false
+        return now - have.optLong("at", 0L) >= fresh
+    }
+
+    private fun monthStale(store: Store, brands: List<Brand>, ym: YearMonth, today: LocalDate, now: Long): Boolean {
+        val have = root(store).optJSONObject("months")?.optJSONObject(ym.toString()) ?: return true
+        if (have.optString("cfg") != cfgOf(brands)) return true
+        val fresh = if (ym.isBefore(YearMonth.from(today))) OLD_FRESH_MS else FRESH_MS
+        return now - have.optLong("at", 0L) >= fresh
+    }
+
+    private fun fetchWeek(context: Context, store: Store, start: LocalDate, today: LocalDate, now: Long, force: Boolean): Boolean {
+        val key = weekKey(start)
+        val end = minOf(start.plusDays(6), today.minusDays(1))
+        if (!force && !weekStale(store, start, today, now)) return false
         if (tooSoon(store, key, now, force)) return false
         store.saveExtraTried(key, now)
         val r = Api.range(context, start.toString(), end.toString(), "booking,income")
-        if (r !is Api.Result.Ok) return false
         val out = JSONArray()
-        try { Codec.recordsOf(r.body).forEach { out.put(Codec.toJson(it)) } } catch (e: Exception) { return false }
+        val ok = r is Api.Result.Ok && try { Codec.recordsOf(r.body).forEach { out.put(Codec.toJson(it)) }; true } catch (e: Exception) { false }
+        store.saveExtraFailed(key, !ok)
+        if (!ok) return true   // 失敗也要重畫，畫面才會顯示「讀不到，點一下重試」
         save(store) { root -> put(root, "weeks", start.toString(), JSONObject().put("at", now).put("records", out)) }
         return true
     }
 
     private fun fetchMonth(context: Context, store: Store, brands: List<Brand>, ym: YearMonth, today: LocalDate, now: Long, force: Boolean): Boolean {
-        val key = "m$ym"
-        val have = root(store).optJSONObject("months")?.optJSONObject(ym.toString())
-        val fresh = if (ym.isBefore(YearMonth.from(today))) OLD_FRESH_MS else FRESH_MS
-        if (have != null && now - have.optLong("at", 0L) < fresh) return false
+        val key = monthKey(ym)
+        if (!force && !monthStale(store, brands, ym, today, now)) return false
         if (tooSoon(store, key, now, force)) return false
         store.saveExtraTried(key, now)
         val r = Api.range(context, ym.atDay(1).toString(), ym.atEndOfMonth().toString(), "income,expense")
-        if (r !is Api.Result.Ok) return false
-        val rows = try { JSONArray(r.body).length() } catch (e: Exception) { return false }
-        val recs = try { Codec.finRecs(r.body) } catch (e: Exception) { return false }
+        val parsed = if (r is Api.Result.Ok) try { Pair(JSONArray(r.body).length(), Codec.finRecs(r.body)) } catch (e: Exception) { null } else null
+        store.saveExtraFailed(key, parsed == null)
+        if (parsed == null) return true   // 失敗也要重畫，畫面才會顯示「讀不到，點一下重試」
+        val (rows, recs) = parsed
         val sums = JSONObject()
         brands.forEach { b ->
             val s = Rules.monthSummary(recs, b)
             sums.put(b.id, JSONObject().put("gross", s.gross).put("commission", s.commission).put("expense", s.expense).put("count", s.count))
         }
-        save(store) { root -> put(root, "months", ym.toString(), JSONObject().put("at", now).put("truncated", rows >= Api.RANGE_LIMIT).put("sums", sums)) }
+        save(store) { root -> put(root, "months", ym.toString(), JSONObject().put("at", now).put("truncated", rows >= Api.RANGE_LIMIT)
+            .put("cfg", cfgOf(brands)).put("sums", sums)) }
         return true
     }
 

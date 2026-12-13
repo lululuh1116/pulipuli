@@ -156,7 +156,7 @@ object Api {
 
     /* 一段日子的紀錄（types 例：booking,income 或 income,expense）。上週的七格、財務頁用。 */
     fun range(context: Context, fromYmd: String, toYmd: String, types: String): Result = authed(context, "GET",
-        "/rest/v1/records?select=brand_id,id,payload&deleted=is.false&type=in.(${enc(types)})" +
+        "/rest/v1/records?select=brand_id,id,payload&deleted=is.false&type=in.(${types.split(",").joinToString(",") { enc(it.trim()) }})" +
             "&date=gte.${enc(fromYmd)}&date=lte.${enc(toYmd)}&order=date,id&limit=$RANGE_LIMIT")
 
     /* 某一天兩家店的預約和收入（新增預約時檢查撞單、跨店用）。 */

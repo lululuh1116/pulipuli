@@ -27,9 +27,10 @@ class BookingDetailActivity : Activity() {
         val brandId = intent.getStringExtra(EXTRA_BRAND) ?: ""
         val id = intent.getStringExtra(EXTRA_ID) ?: ""
         // 過去的週（已結帳或沒結帳的預約）也看得到內容；過去的只看不改
-        val past = cache?.bookings?.none { it.brand == brandId && it.id == id } == true
         val bk = cache?.bookings?.firstOrNull { it.brand == brandId && it.id == id } ?: Extra.findPast(store, brandId, id)
-        this.past = past
+        // 已結帳、今天以前的、或手上沒有這筆最新資料：只看不改（審查 #1246）
+        this.past = bk == null || bk.type != "booking" || bk.date < Fmt.today().toString() ||
+            cache?.bookings?.none { it.brand == brandId && it.id == id } != false
         val brand = cache?.brands?.firstOrNull { it.id == brandId }
         // 款式細節很長時整個小視窗可以捲（審查 #1229）
         this.cache = cache

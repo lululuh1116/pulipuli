@@ -12,6 +12,8 @@ import android.content.Context
 object Scheduler {
     private const val PERIODIC_ID = 2213
     private const val ONCE_ID = 2214
+    const val EXTRA_ID = 2215
+    const val KEY_FORCE = "force"
     /* 小工具剛被更新過 10 分鐘內，就不再多抓一次。 */
     private const val MIN_GAP_MS = 10 * 60_000L
 
@@ -40,11 +42,23 @@ object Scheduler {
         )
     }
 
+    /* 小工具換到過去的週、打開財務頁：到背景讀那些資料（排成一個工作，連點幾下也只跑一個；審查 #1246）。 */
+    fun extraSoon(context: Context, force: Boolean = false) {
+        val js = scheduler(context) ?: return
+        js.schedule(
+            JobInfo.Builder(EXTRA_ID, component(context))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setExtras(android.os.PersistableBundle().apply { putInt(KEY_FORCE, if (force) 1 else 0) })
+                .build()
+        )
+    }
+
     fun cancelIfNoWidgets(context: Context) {
         if (WidgetRenderer.hasAnyWidget(context)) return
         val js = scheduler(context) ?: return
         js.cancel(PERIODIC_ID)
         js.cancel(ONCE_ID)
+        js.cancel(EXTRA_ID)
     }
 }
 
@@ -52,7 +66,13 @@ class RefreshJobService : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         Thread {
             try {
-                Refresher.refresh(applicationContext)
+                if (params.jobId == Scheduler.EXTRA_ID) {
+                    // 只讀小工具額外要的資料；有變動（讀到或失敗）才重畫
+                    if (Extra.ensure(applicationContext, params.extras.getInt(Scheduler.KEY_FORCE, 0) == 1)) WidgetRenderer.updateAll(applicationContext)
+                } else {
+                    Refresher.refresh(applicationContext)
+                }
+            } catch (e: Exception) {
             } finally {
                 jobFinished(params, false)
             }

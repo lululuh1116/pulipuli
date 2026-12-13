@@ -27,15 +27,11 @@ class BookingWidgetProvider : AppWidgetProvider() {
             WidgetRenderer.ACTION_TAB -> WidgetRenderer.setTab(context, intent.getStringExtra(WidgetRenderer.EXTRA_TAB))
             WidgetRenderer.ACTION_MONTH -> WidgetRenderer.changeMonth(context, step)
             WidgetRenderer.ACTION_COMMISSION -> WidgetRenderer.toggleCommission(context)
+            WidgetRenderer.ACTION_RETRY -> { Scheduler.extraSoon(context, force = true); return }
             else -> { super.onReceive(context, intent); return }
         }
-        // 換到過去的週、打開財務頁：需要的資料到背景讀，讀到了再重畫
-        val app = context.applicationContext
-        val pending = goAsync()
-        Thread {
-            try { if (Extra.ensure(app)) WidgetRenderer.updateAll(app) } catch (e: Exception) { } finally { pending.finish() }
-        }.start()
-        return
+        // 換到過去的週、打開財務頁：需要的資料排到背景讀（只在真的需要時；審查 #1246 不在這裡開執行緒）
+        if (Extra.needs(context)) Scheduler.extraSoon(context)
     }
 
     override fun onEnabled(context: Context) {
