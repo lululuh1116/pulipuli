@@ -631,6 +631,22 @@ const money=n=>{
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const WD=['日','一','二','三','四','五','六'];
 let saveFailedNow=false;   /* 這一輪（同一個動作）是否剛存檔失敗，見 markSave() */
+/* PuliPuli Android App 裡才有的小橋（LULU 2026-12-13 Q51A、Q53A）：一起登入小工具、桌面小工具設定、存檔到手機。
+   用瀏覽器打開網頁版時沒有這個小橋，一切照舊（LULU：網頁登入端也要留著）。 */
+const PPApp=window.PuliPuliApp||null;
+/* 下載檔案：瀏覽器照舊下載；在 App 裡交給 App 存到手機的「下載」。data 是 Blob 或 data: 網址。 */
+function appSaveFile(name,mime,data){
+  if(PPApp){
+    const send=u=>{try{PPApp.saveFile(name,mime||u.slice(5,u.indexOf(';')),u.slice(u.indexOf(',')+1));}catch(e){toast('存檔沒成功');}};
+    if(typeof data==='string'){send(data);return;}
+    const r=new FileReader(); r.onload=()=>send(String(r.result)); r.onerror=()=>toast('存檔沒成功'); r.readAsDataURL(data);
+    return;
+  }
+  const url=typeof data==='string'?data:URL.createObjectURL(data);
+  const a=document.createElement('a'); a.href=url; a.download=name;
+  document.body.appendChild(a); a.click(); a.remove();
+  if(typeof data!=='string')setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
 function toast(msg){
   /* 同一個動作裡剛存檔失敗，就不要再跳「已儲存／已記錄…」這類成功提示，免得誤會 */
   if(saveFailedNow&&!/^⚠️/.test(msg)&&/已|完成|成功/.test(msg))return;
@@ -925,12 +941,7 @@ function mergeBrands(a,b){
 }
 /* 下載文字檔（JSON 備份用） */
 function downloadText(text,filename){
-  const blob=new Blob([text],{type:'application/json'});
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(blob);
-  a.download=filename;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  appSaveFile(filename,'application/json',new Blob([text],{type:'application/json'}));
 }
 /* 品牌在別台裝置被刪：本機若有「上次同步之後」才新增或修改的紀錄，先整包匯出成 JSON 下載，
    之後可用「匯入 JSON」救回（匯出的品牌時間設成現在，匯入時會蓋過刪除標記） */
@@ -3180,9 +3191,8 @@ $('#spClose').onclick=closeSchedPreview;
 $('#spBack').onclick=closeSchedPreview;
 $('#schedPrevMask').onclick=closeSchedPreview;
 $('#spDownload').onclick=()=>{
-  const a=document.createElement('a');
-  a.href=_spDataUrl; a.download=_spName; a.click();
-  toast('已下載預約表 🖼️');
+  appSaveFile(_spName,'',_spDataUrl);
+  if(!PPApp)toast('已下載預約表 🖼️');
   closeSchedPreview();
 };
 
@@ -3507,11 +3517,8 @@ async function exportReport(){
     ctx.fillText('還沒有資料——用「預約 → 結帳」記下的收入會自動統計',PAD+36,top+70);
   }
 
-  const a=document.createElement('a');
-  a.href=cv.toDataURL('image/png');
   const slug=((opts.store&&opts.store.name)||'pulipuli').replace(/[\\/:*?"<>|\s]/g,'');
-  a.download=slug+'-報表-'+fmtD(new Date())+'.png';
-  a.click();
+  appSaveFile(slug+'-報表-'+fmtD(new Date())+'.png','image/png',cv.toDataURL('image/png'));
 }
 
 /* ========= 設定 Sheet（同步／備份） ========= */
@@ -3526,6 +3533,8 @@ function openSettings(tab){
 
   /* ---- 分頁列 ---- */
   const tabs=[['store','🏠 基本資料'],['look','🎨 外觀'],['sync','☁️ 雲端同步']];
+  if(PPApp)tabs.push(['widget','📱 桌面小工具']);   /* 只有在 App 裡才有 */
+  if(curSetTab==='widget'&&!PPApp)curSetTab='store';
   const tabBar=document.createElement('div');
   tabBar.className='pill-scroll';
   tabBar.style.cssText='margin:2px 0 14px;justify-content:center';
@@ -3537,13 +3546,96 @@ function openSettings(tab){
     tabBar.appendChild(b);
   });
   body.appendChild(tabBar);
+  /* 分頁多了一個（App 裡的「桌面小工具」），選到的分頁捲到看得到的地方 */
+  setTimeout(()=>{const on=tabBar.querySelector('.pill.on');if(on)tabBar.scrollLeft=Math.max(0,on.offsetLeft-(tabBar.clientWidth-on.offsetWidth)/2);},0);
 
   if(curSetTab==='sched')curSetTab='look';
   if(curSetTab==='store')buildStoreTab(body);
   else if(curSetTab==='look')buildLookTab(body);
+  else if(curSetTab==='widget')buildWidgetTab(body);
   else buildSyncTab(body);
 
   $('#setMask').classList.add('show'); $('#setSheet').classList.add('show');
+}
+
+/* ===== 桌面小工具分頁（只有在 App 裡；LULU 2026-12-13 Q53A） ===== */
+let widgetMsg='';
+/* App 做完事情（登入、立即更新）回報到這裡 */
+window.__ppApp=function(type,data){
+  if(type==='login')widgetMsg=data.ok?'小工具已登入':data.message;
+  if(type==='refresh')widgetMsg=data.message;
+  if(widgetMsg)toast(widgetMsg);
+  if(curSetTab==='widget'&&$('#setSheet').classList.contains('show'))openSettings('widget');
+};
+function buildWidgetTab(body){
+  let st={};
+  try{st=JSON.parse(PPApp.widgetState()||'{}');}catch(e){}
+  const blk=(title)=>{const c=document.createElement('div');c.className='blk';const t=document.createElement('div');t.className='blk-t';t.textContent=title;c.appendChild(t);body.appendChild(c);return c;};
+  const note=(c,txt)=>{const n=document.createElement('div');n.className='note-mini';n.style.margin='0 0 8px';n.textContent=txt;c.appendChild(n);return n;};
+  const btn=(label,on)=>{const b=document.createElement('button');b.className='pill'+(on?' on':'');b.textContent=label;return b;};
+  const row=()=>{const r=document.createElement('div');r.style.cssText='display:flex;gap:8px;flex-wrap:wrap;align-items:center';return r;};
+
+  /* 登入 */
+  const c1=blk('🔐 登入');
+  if(st.loggedIn){
+    note(c1,'小工具已登入：'+st.email+(st.role==='viewer'?'（唯讀帳號）':''));
+    note(c1,'在「☁️ 雲端同步」登出，小工具會一起登出。');
+  }else{
+    note(c1,st.loginState==='expired'?'小工具的登入已失效，輸入密碼重新登入。':'小工具還沒登入。在「☁️ 雲端同步」登入時會一起登入；已經登入的話，在這裡輸入密碼就好。');
+    const em=cloudInput('email','email','username');
+    if(window.PPCloud&&PPCloud.signedIn())em.value=PPCloud.email()||'';
+    const pw=cloudInput('password','密碼','current-password');
+    [['email',em],['密碼',pw]].forEach(([lab,inp])=>{const f=document.createElement('div');f.className='field';const l=document.createElement('label');l.textContent=lab;f.appendChild(l);f.appendChild(inp);c1.appendChild(f);});
+    const go=cloudBtn('登入小工具',true);
+    go.onclick=()=>{
+      if(!em.value.trim()||!pw.value){toast('請輸入 email 和密碼');return;}
+      go.disabled=true;widgetMsg='登入中…';
+      try{PPApp.login(em.value.trim(),pw.value);}catch(e){go.disabled=false;}
+      pw.value='';toast('登入中…');
+    };
+    const r=document.createElement('div');r.className='btn-row';r.appendChild(go);c1.appendChild(r);
+  }
+
+  /* 外觀 */
+  const c2=blk('🌗 小工具外觀');
+  const r2=row();
+  [['跟隨系統',0],['淺色',1],['深色',2]].forEach(([l,v])=>{const b=btn(l,st.theme===v);b.onclick=()=>{PPApp.setTheme(v);openSettings('widget');};r2.appendChild(b);});
+  c2.appendChild(r2);
+
+  /* 顏色 */
+  const swatches=(c,cur,onPick)=>{
+    const r=row();
+    (st.presets||[]).forEach(p=>{
+      const d=document.createElement('button');
+      d.title=p.name;d.setAttribute('aria-label',p.name);
+      d.style.cssText='width:30px;height:30px;border-radius:50%;border:none;background:'+p.color+';'+(String(cur).toUpperCase()===p.color.toUpperCase()?'outline:3px solid #333;outline-offset:2px':'');
+      d.onclick=()=>{onPick(p.color);openSettings('widget');};
+      r.appendChild(d);
+    });
+    c.appendChild(r);
+  };
+  const c3=blk('🎨 主色（今天、選到的那天、右下角按鈕）');
+  swatches(c3,st.accent,v=>PPApp.setAccent(v));
+  (st.brands||[]).forEach(b=>{
+    const c=blk('🎨 '+b.short+' 的顏色');
+    swatches(c,b.color,v=>PPApp.setBrandColor(b.id,v));
+  });
+
+  /* 透明度 */
+  const c4=blk('🪟 小工具背景透明度');
+  const rg=document.createElement('input');rg.type='range';rg.min='0';rg.max='100';rg.value=String(st.bgTransparency||0);rg.style.width='100%';
+  const lab=note(c4,'目前 '+rg.value+'%');
+  rg.oninput=()=>{lab.textContent='目前 '+rg.value+'%';};
+  rg.onchange=()=>PPApp.setBgTransparency(parseInt(rg.value,10)||0);
+  c4.appendChild(rg);
+
+  /* 立即更新 */
+  const c5=blk('🔄 小工具資料');
+  if(st.fetchedAt)note(c5,'上次更新：'+new Date(st.fetchedAt).toLocaleString('zh-TW',{hour12:false})+(st.lastError?'（最近一次更新失敗：'+st.lastError+'）':''));
+  const up=cloudBtn('立即更新',true);
+  up.disabled=!st.loggedIn;
+  up.onclick=()=>{up.disabled=true;toast('更新中…');PPApp.refreshNow();};
+  const r5=document.createElement('div');r5.className='btn-row';r5.appendChild(up);c5.appendChild(r5);
 }
 
 /* ===== 基本資料分頁（編輯的是「目前品牌」） ===== */
@@ -4208,7 +4300,12 @@ function buildCloudCard(body){
     go1.onclick=async()=>{
       if(!em.value.trim()||!pw.value){toast('請輸入 email 和密碼');return;}
       go1.disabled=true;
-      try{await PPCloud.signIn(em.value.trim(),pw.value);pw.value='';toast('已登入雲端');openSettings('sync');}
+      const e1=em.value.trim(),p1=pw.value;
+      try{
+        await PPCloud.signIn(e1,p1);pw.value='';toast('已登入雲端');
+        if(PPApp){try{PPApp.login(e1,p1);}catch(e){}}   /* App 裡：小工具一起登入（密碼不存） */
+        openSettings('sync');
+      }
       catch(e){toast(e.message||'登入失敗');}
       finally{go1.disabled=false;}
     };
@@ -4296,7 +4393,9 @@ function buildCloudCard(body){
   };
   bOut.onclick=async()=>{
     if(!confirm('登出雲端？這台手機的資料會留著，但不會再跟雲端同步。'))return;
-    await PPCloud.signOut();toast('已登出');openSettings('sync');
+    await PPCloud.signOut();
+    if(PPApp){try{PPApp.logout();}catch(e){}}   /* App 裡：小工具一起登出 */
+    toast('已登出');openSettings('sync');
   };
 }
 
@@ -4369,12 +4468,8 @@ function buildSyncTab(body){
 
   bExp.onclick=()=>{
     const data=JSON.stringify({brands:brands,data:collectAll(),exportedAt:new Date().toISOString()},null,2);
-    const blob=new Blob([data],{type:'application/json'});
-    const a=document.createElement('a');
-    a.href=URL.createObjectURL(blob);
-    a.download='pulipuli-backup-'+fmtD(new Date())+'.json';
-    a.click(); URL.revokeObjectURL(a.href);
-    toast('已匯出備份檔');
+    appSaveFile('pulipuli-backup-'+fmtD(new Date())+'.json','application/json',new Blob([data],{type:'application/json'}));
+    if(!PPApp)toast('已匯出備份檔');
   };
   bImp.onclick=()=>$('#importFile').click();
 

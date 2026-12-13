@@ -20,15 +20,25 @@
         android:usesCleartextTraffic="false"
         android:theme="@style/AppTheme">
 
+        <!-- 打開 App＝PuliPuli 主畫面（網頁版裝在 App 裡；LULU 2026-12-13 Q51A）。
+             singleTask：從小工具點進來時回到同一個畫面，不會開好幾個。轉橫不重新載入。 -->
         <activity
-            android:name=".MainActivity"
+            android:name=".WebActivity"
             android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 舊的小工具設定畫面（設定已經搬進主畫面的「桌面小工具」分頁；留著備用，不在桌面上出現） -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- 新增預約小視窗：從小工具的「+ 預約」跳出來，浮在桌面上。
              轉橫、鍵盤、字型大小改變時不重建（重建會丟掉填到一半的內容；按了「存」的那筆另外存在手機上） -->

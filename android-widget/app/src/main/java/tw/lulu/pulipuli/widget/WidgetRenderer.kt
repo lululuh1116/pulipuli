@@ -54,9 +54,14 @@ object WidgetRenderer {
         PendingIntent.getActivity(context, code, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-    private fun web(context: Context) = activity(context, 2, Intent(Intent.ACTION_VIEW, Uri.parse(Config.WEB_URL)))
+    /* PuliPuli 主畫面（App 裡的網頁版；LULU 2026-12-13 Q51A）。 */
+    private fun web(context: Context) = activity(context, 2, Intent(context, WebActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
 
-    private fun openApp(context: Context) = activity(context, 1, Intent(context, MainActivity::class.java))
+    /* 主畫面設定的「桌面小工具」分頁（登入、外觀、顏色；LULU 2026-12-13 Q53A）。 */
+    private fun openApp(context: Context) = activity(context, 1, Intent(context, WebActivity::class.java)
+        .putExtra(WebActivity.EXTRA_TAB, "widget")
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
 
     private fun colored(text: String, color: Int): CharSequence =
         SpannableStringBuilder(text).apply { setSpan(ForegroundColorSpan(color), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
@@ -88,7 +93,7 @@ object WidgetRenderer {
         rv.setOnClickPendingIntent(R.id.bk_home, web(context))
 
         val loggedIn = store.loggedIn
-        rv.setOnClickPendingIntent(R.id.bk_head, if (loggedIn) web(context) else openApp(context))
+        rv.setOnClickPendingIntent(R.id.bk_head, openApp(context))   // 點「預約」標題：小工具設定
         val fetched = store.fetchedAt
         rv.setTextViewText(R.id.bk_status, when {
             fetched <= 0L -> ""
