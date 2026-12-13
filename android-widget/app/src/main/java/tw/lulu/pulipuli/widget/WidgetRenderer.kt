@@ -144,7 +144,7 @@ object WidgetRenderer {
         text(R.id.bk_title); sub(R.id.bk_status); sub(R.id.bk_label)
         if (forced != null) rv.setTextColor(R.id.bk_message, forced.warn)
 
-        // 右下角：打開 PuliPuli 主畫面（網頁版）
+        // 「預約｜財務」那排最右邊：打開 PuliPuli 主畫面
         rv.setInt(R.id.bk_home_bg, "setColorFilter", store.accent)
         rv.setInt(R.id.bk_home_icon, "setColorFilter", Look.onColor(store.accent))
         rv.setOnClickPendingIntent(R.id.bk_home, web(context))

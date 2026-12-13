@@ -196,6 +196,10 @@ main{padding:14px 16px 120px;max-width:560px;margin:0 auto}
   transition:background .15s,color .15s;
 }
 .pill.on{background:var(--btn,var(--brown));color:var(--btn-text,var(--cream))}
+/* 設定分頁在 App 裡有 4 個，排成等寬 4 格，不用左右滑（LULU 2026-12-13：原本左邊被切掉、滑不到） */
+.set-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:2px 0 14px;padding:2px 2px 10px}
+.set-tabs .pill{min-width:0;padding:7px 2px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12.5px;line-height:1.2;white-space:nowrap}
+.set-tabs .pill svg.i{width:17px;height:17px;margin:0}
 
 /* ===== 總紀錄 ===== */
 .rec-day-h{font-size:12.5px;font-weight:700;color:var(--brown-soft);margin:14px 2px 4px;letter-spacing:.05em}
@@ -3631,8 +3635,8 @@ function openSettings(tab){
   if(PPApp)tabs.push(['widget','📱 桌面小工具']);   /* 只有在 App 裡才有 */
   if(curSetTab==='widget'&&!PPApp)curSetTab='store';
   const tabBar=document.createElement('div');
-  tabBar.className='pill-scroll';
-  tabBar.style.cssText='margin:2px 0 14px;justify-content:center';
+  if(tabs.length>3)tabBar.className='set-tabs';
+  else{tabBar.className='pill-scroll'; tabBar.style.cssText='margin:2px 0 14px;justify-content:center';}
   tabs.forEach(([k,label])=>{
     const b=document.createElement('button');
     b.className='pill'+(curSetTab===k?' on':'');
@@ -3723,7 +3727,7 @@ function buildWidgetTab(body){
     });
     c.appendChild(r);
   };
-  const c3=blk('🎨 主色（今天、選到的那天、右下角按鈕）');
+  const c3=blk('🎨 主色（今天、選到的那天、主頁按鈕）');
   swatches(c3,st.accent,v=>PPApp.setAccent(v));
   (st.brands||[]).forEach(b=>{
     const c=blk('🎨 '+b.short+' 的顏色');

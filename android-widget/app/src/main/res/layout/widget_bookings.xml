@@ -164,19 +164,27 @@
         <TextView android:id="@+id/bk_message" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="8dp" android:textSize="13sp" android:textColor="@color/widget_warn" android:visibility="gone" android:text="" />
         <!-- 下面那塊：預約／財務（LULU 2026-12-13 Q55A：點一下切換） -->
-        <LinearLayout android:id="@+id/bk_tabs" android:layout_width="match_parent" android:layout_height="24dp" android:layout_marginTop="8dp"
-            android:orientation="horizontal">
-            <FrameLayout android:id="@+id/tab_bk" android:layout_width="54dp" android:layout_height="match_parent">
+        <LinearLayout android:id="@+id/bk_tabs" android:layout_width="match_parent" android:layout_height="32dp" android:layout_marginTop="6dp"
+            android:orientation="horizontal" android:gravity="center_vertical">
+            <FrameLayout android:id="@+id/tab_bk" android:layout_width="54dp" android:layout_height="24dp">
                 <ImageView android:id="@+id/tab_bk_bg" android:layout_width="match_parent" android:layout_height="match_parent"
                     android:src="@drawable/btn_round" android:scaleType="fitXY" android:importantForAccessibility="no" />
                 <TextView android:id="@+id/tab_bk_text" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center"
                     android:text="預約" android:textSize="12sp" android:textColor="@color/widget_text" />
             </FrameLayout>
-            <FrameLayout android:id="@+id/tab_fin" android:layout_width="54dp" android:layout_height="match_parent" android:layout_marginStart="6dp">
+            <FrameLayout android:id="@+id/tab_fin" android:layout_width="54dp" android:layout_height="24dp" android:layout_marginStart="6dp">
                 <ImageView android:id="@+id/tab_fin_bg" android:layout_width="match_parent" android:layout_height="match_parent"
                     android:src="@drawable/btn_round" android:scaleType="fitXY" android:importantForAccessibility="no" />
                 <TextView android:id="@+id/tab_fin_text" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center"
                     android:text="財務" android:textSize="12sp" android:textColor="@color/widget_text" />
+            </FrameLayout>
+            <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+            <!-- 打開 PuliPuli 主畫面：放在「預約｜財務」同一排的最右邊，不會蓋到財務表格（LULU 2026-12-13 Q59A） -->
+            <FrameLayout android:id="@+id/bk_home" android:layout_width="32dp" android:layout_height="32dp">
+                <ImageView android:id="@+id/bk_home_bg" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:src="@drawable/btn_circle" android:scaleType="fitXY" android:importantForAccessibility="no" />
+                <ImageView android:id="@+id/bk_home_icon" android:layout_width="17dp" android:layout_height="17dp" android:layout_gravity="center"
+                    android:src="@drawable/ic_home" android:contentDescription="打開 PuliPuli" />
             </FrameLayout>
         </LinearLayout>
         <!-- 財務：兩家店某個月的收入、支出、來客數，可以扣抽成（預設扣） -->
@@ -237,17 +245,9 @@
         </LinearLayout>
         <TextView android:id="@+id/bk_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
             android:textSize="10sp" android:textColor="@color/widget_sub" android:singleLine="true" android:visibility="gone" android:text="" />
-        <!-- 預約列表：可以上下滑（LULU 2026-12-13）。最下面留空，不會被右下角的按鈕蓋住。 -->
+        <!-- 預約列表：可以上下滑（LULU 2026-12-13） -->
         <ListView android:id="@+id/bk_list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
             android:layout_marginTop="2dp" android:divider="@null" android:dividerHeight="0dp" android:scrollbars="none"
-            android:paddingBottom="40dp" android:clipToPadding="false" android:visibility="gone" />
+            android:visibility="gone" />
     </LinearLayout>
-    <!-- 右下角：打開 PuliPuli 主畫面（網頁版；LULU 2026-12-13） -->
-    <FrameLayout android:id="@+id/bk_home" android:layout_width="38dp" android:layout_height="38dp"
-        android:layout_gravity="bottom|end" android:layout_marginEnd="10dp" android:layout_marginBottom="10dp">
-        <ImageView android:id="@+id/bk_home_bg" android:layout_width="match_parent" android:layout_height="match_parent"
-            android:src="@drawable/btn_circle" android:scaleType="fitXY" android:importantForAccessibility="no" />
-        <ImageView android:id="@+id/bk_home_icon" android:layout_width="20dp" android:layout_height="20dp" android:layout_gravity="center"
-            android:src="@drawable/ic_home" android:contentDescription="打開 PuliPuli" />
-    </FrameLayout>
 </FrameLayout>
