@@ -412,6 +412,16 @@ main{padding:14px 16px 120px;max-width:560px;margin:0 auto}
 }
 #noticeBanner .nb-close{display:block;margin:6px 0 0 auto}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* 線條圖示（LULU 2026-12-13 Q57A：表情符號都換成跟 ALAYA 一樣的線條圖示；跟文字同色） */
+svg.i{width:1.15em;height:1.15em;vertical-align:-.2em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none;margin-right:.22em}
+svg.i.solo{margin-right:0}
+.rec-li .ic svg.i{width:19px;height:19px;margin:0;color:var(--brown)}
+.gear-btn svg.i{width:22px;height:22px;margin:0}
+.calc-keys svg.i{margin:0}
+.st-dot{display:inline-block;width:.62em;height:.62em;border-radius:50%;margin-right:.4em;vertical-align:.02em}
+.st-dot.g{background:#3FA46A}.st-dot.y{background:#E0A92E}.st-dot.r{background:#E25B55}.st-dot.w{background:#B9BCC8}
+.medal{display:inline-flex;align-items:center;justify-content:center;width:1.45em;height:1.45em;border-radius:50%;font-size:.8em;font-weight:800;color:#fff;margin-right:.2em}
+.medal.m1{background:#D4A73A}.medal.m2{background:#A3A9B5}.medal.m3{background:#B9784A}
 </style>
 </head>
 <body>
@@ -593,7 +603,7 @@ main{padding:14px 16px 120px;max-width:560px;margin:0 auto}
   <div class="sp-inner">
     <div class="sp-head">
       <span style="font-weight:800;font-size:15px">預約表預覽</span>
-      <button class="mini-btn" id="spClose">✕</button>
+      <button class="mini-btn" id="spClose" aria-label="關閉"><svg class="i solo" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
     <div class="sp-imgwrap"><img id="spImg" alt="預約表預覽"></div>
     <div class="sp-foot">
@@ -630,6 +640,89 @@ const money=n=>{
 };
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const WD=['日','一','二','三','四','五','六'];
+/* ===== 線條圖示（LULU 2026-12-13 Q57A） =====
+   畫面上的表情符號一律換成線條圖示：程式各處照舊寫表情符號，這裡在顯示時自動換掉（MutationObserver），
+   新增的畫面也不會漏。提示訊息（toast）直接拿掉表情符號；系統確認框、匯出圖片（canvas）不顯示圖示，也拿掉。 */
+const PP_ICONS={
+  image:'<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="m21 16-5-5-9 9"/>',
+  cloud:'<path d="M7 18.5h10.5a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5z"/>',
+  alert:'<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.3"/>',
+  calendar:'<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  moon:'<path d="M20 14.5A8 8 0 1 1 9.5 4a6.3 6.3 0 0 0 10.5 10.5z"/>',
+  gear:'<path d="M18.70 10.36 L20.87 10.48 L20.87 13.52 L18.70 13.64 L17.90 15.58 L19.35 17.20 L17.20 19.35 L15.58 17.90 L13.64 18.70 L13.52 20.87 L10.48 20.87 L10.36 18.70 L8.42 17.90 L6.80 19.35 L4.65 17.20 L6.10 15.58 L5.30 13.64 L3.13 13.52 L3.13 10.48 L5.30 10.36 L6.10 8.42 L4.65 6.80 L6.80 4.65 L8.42 6.10 L10.36 5.30 L10.48 3.13 L13.52 3.13 L13.64 5.30 L15.58 6.10 L17.20 4.65 L19.35 6.80 L17.90 8.42Z"/><circle cx="12" cy="12" r="2.8"/>',
+  heart:'<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.5 2.4C19.5 15.4 12 20 12 20z"/>',
+  x:'<path d="M6 6l12 12M18 6 6 18"/>',
+  palette:'<path d="M12 3.5a8.5 8.5 0 0 0 0 17c1.2 0 1.8-.9 1.4-2l-.4-1.1c-.4-1.1.4-2.2 1.6-2.2h2.3a3.6 3.6 0 0 0 3.6-3.6C20.5 7.2 16.7 3.5 12 3.5z"/><circle cx="7.8" cy="11" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15" cy="7.8" r="1"/>',
+  eye:'<path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
+  sparkle:'<path d="M12 3.5 13.8 10.2 20.5 12l-6.7 1.8L12 20.5l-1.8-6.7L3.5 12l6.7-1.8z"/>',
+  pencil:'<path d="M15.5 4.5 19.5 8.5 8.5 19.5H4.5v-4z"/><path d="m13.5 6.5 4 4"/>',
+  check:'<path d="m5 12.5 4.5 4.5L19 7"/>',
+  pin:'<path d="M12 21s-6.5-6.1-6.5-11a6.5 6.5 0 0 1 13 0C18.5 14.9 12 21 12 21z"/><circle cx="12" cy="10" r="2.3"/>',
+  chart:'<path d="M4 20h16"/><path d="M7 16.5V11M12 16.5V6.5M17 16.5v-3.5"/>',
+  medal:'<path d="M8 3.5h8l-2.2 6.2h-3.6z"/><circle cx="12" cy="15" r="5"/>',
+  note:'<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4.5"/>',
+  book:'<path d="M3.5 5.5c3-1 6-1 8.5 1 2.5-2 5.5-2 8.5-1v13c-3-1-6-1-8.5 1-2.5-2-5.5-2-8.5-1z"/><path d="M12 6.5v13"/>',
+  home:'<path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/>',
+  checkCircle:'<circle cx="12" cy="12" r="8.5"/><path d="m8 12.3 2.8 2.8L16.3 9.5"/>',
+  clock:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  nail:'<rect x="7" y="10" width="10" height="10.5" rx="2.5"/><path d="M9.5 10V7.5h5V10M11 7.5V3.5h2v4"/>',
+  receipt:'<path d="M6 3.5h12v17l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4z"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/>',
+  trash:'<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/><path d="M10.3 11v5.5M13.7 11v5.5"/>',
+  coins:'<ellipse cx="12" cy="7" rx="6.5" ry="2.8"/><path d="M5.5 7v5c0 1.6 2.9 2.8 6.5 2.8s6.5-1.2 6.5-2.8V7"/><path d="M5.5 12v5c0 1.6 2.9 2.8 6.5 2.8s6.5-1.2 6.5-2.8v-5"/>',
+  backspace:'<path d="M9 5.5h10.5v13H9L3.5 12z"/><path d="m12.5 9.5 5 5M17.5 9.5l-5 5"/>',
+  phone:'<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  lock:'<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/>',
+  contrast:'<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor" stroke="none"/>',
+  layers:'<path d="M12 4 3.5 8.5 12 13l8.5-4.5z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/>',
+  refresh:'<path d="M19.5 9A8 8 0 0 0 5 7.5M4.5 15A8 8 0 0 0 19 16.5"/><path d="M19.5 4v5h-5M4.5 20v-5h5"/>'
+};
+/* ✕ ✓ ✎ 不在這裡（客人名字、項目名稱可能打到，例如「2 ✕ 卸甲」）；程式自己用到的地方直接寫 ic()（審查 #1246） */
+const EMO_IC={'🖼':'image','☁':'cloud','⚠':'alert','📅':'calendar','💤':'moon','⚙':'gear','💖':'heart','🎨':'palette',
+  '👀':'eye','✨':'sparkle','✏':'pencil','📍':'pin','📊':'chart','📝':'note','📖':'book','🏠':'home',
+  '✅':'checkCircle','🕒':'clock','🕐':'clock','💅':'nail','🧾':'receipt','🗑':'trash','💰':'coins','⌫':'backspace','📱':'phone',
+  '🔐':'lock','🌗':'contrast','🪟':'layers','🔄':'refresh','🥇':'#1','🥈':'#2','🥉':'#3','🟢':'.g','🟡':'.y','🔴':'.r','⚪':'.w'};
+const EMO_RE=new RegExp('('+Object.keys(EMO_IC).map(k=>k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')[\uFE0E\uFE0F]?','gu');
+const EMO_ANY=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{26FF}\u{2728}\u{270F}\u{2705}\u{2B50}\u{231A}-\u{23FF}][\uFE0E\uFE0F]? ?/gu;
+function ic(name){return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">'+(PP_ICONS[name]||'')+'</svg>';}
+const _icNode={};
+function emoNode(name,solo){
+  if(name[0]==='#'){const m=document.createElement('span');m.className='medal m'+name[1];m.textContent=name[1];return m;}
+  if(name[0]==='.'){const d=document.createElement('span');d.className='st-dot '+name[1];return d;}
+  /* 同一個圖示只解析一次，之後複製（審查 #1246：長清單比較快） */
+  if(!_icNode[name]){const t=document.createElement('template');t.innerHTML=ic(name);_icNode[name]=t.content.firstChild;}
+  const n=_icNode[name].cloneNode(true);
+  if(solo)n.setAttribute('class','i solo');   /* 只有圖示的按鈕：不留右邊空隙 */
+  return n;
+}
+function stripEmoji(t){return String(t==null?'':t).replace(EMO_ANY,'').replace(/^\s+/,'');}
+function iconizeText(node){
+  const v=node.nodeValue;
+  EMO_RE.lastIndex=0;
+  if(!v||!EMO_RE.test(v))return;
+  EMO_RE.lastIndex=0;
+  const p=node.parentNode;
+  if(!p||/^(SCRIPT|STYLE|TEXTAREA|OPTION|TITLE)$/.test(p.nodeName)||p.closest&&p.closest('svg')||p.isContentEditable)return;
+  const solo=p.childNodes.length===1&&v.replace(EMO_RE,'').trim()==='';
+  EMO_RE.lastIndex=0;
+  const frag=document.createDocumentFragment();
+  let last=0,m;
+  while((m=EMO_RE.exec(v))){
+    if(m.index>last)frag.appendChild(document.createTextNode(v.slice(last,m.index)));
+    frag.appendChild(emoNode(EMO_IC[m[1]],solo));
+    last=m.index+m[0].length;
+    if(v[last]===' ')last++;   /* 圖示後面原本留給表情符號的空格不要 */
+  }
+  if(last<v.length)frag.appendChild(document.createTextNode(v.slice(last)));
+  p.replaceChild(frag,node);
+}
+function iconizeTree(root){
+  if(!root)return;
+  if(root.nodeType===3){iconizeText(root);return;}
+  if(root.nodeType!==1&&root.nodeType!==11)return;
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+  const list=[];while(w.nextNode())list.push(w.currentNode);
+  list.forEach(iconizeText);
+}
 let saveFailedNow=false;   /* 這一輪（同一個動作）是否剛存檔失敗，見 markSave() */
 /* PuliPuli Android App 裡才有的小橋（LULU 2026-12-13 Q51A、Q53A）：一起登入小工具、桌面小工具設定、存檔到手機。
    用瀏覽器打開網頁版時沒有這個小橋，一切照舊（LULU：網頁登入端也要留著）。 */
@@ -650,7 +743,7 @@ function appSaveFile(name,mime,data){
 function toast(msg){
   /* 同一個動作裡剛存檔失敗，就不要再跳「已儲存／已記錄…」這類成功提示，免得誤會 */
   if(saveFailedNow&&!/^⚠️/.test(msg)&&/已|完成|成功/.test(msg))return;
-  const t=$('#toast'); t.textContent=msg; t.classList.add('show');
+  const t=$('#toast'); t.textContent=stripEmoji(msg); t.classList.add('show');
   clearTimeout(t._tm); t._tm=setTimeout(()=>t.classList.remove('show'),2200);
 }
 
@@ -1035,7 +1128,7 @@ function openBrandSheet(){
     const t=document.createElement('span'); t.className='nm'; t.textContent=nm;
     row.appendChild(av); row.appendChild(t);
     if(b.id===curBrand){
-      const tag=document.createElement('span'); tag.className='tag'; tag.textContent='使用中 ✓';
+      const tag=document.createElement('span'); tag.className='tag'; tag.innerHTML='使用中 '+ic('check');
       row.appendChild(tag);
     }else{
       const cnt=loadJSON(K_REC(b.id),[]).filter(r=>r&&!r.deleted&&REC_TYPES.indexOf(r.type)>=0).length;
@@ -1136,12 +1229,13 @@ function otherBrandRecs(id){
   return list;
 }
 function otherBrandIds(){return aliveBrands().map(b=>b.id).filter(id=>id!==curBrand);}
-/* 其他品牌的預約（會附上品牌 id）；date 不給就回全部 */
-function otherBookings(date){
+/* 其他品牌的預約（會附上品牌 id）；date 不給就回全部。
+   withIncome：連已結帳的收入一起（月曆的空心點、當天清單用；結帳後預約變成收入，不然一起看會看不到那天的行程） */
+function otherBookings(date,withIncome){
   const out=[];
   otherBrandIds().forEach(id=>{
     otherBrandRecs(id).forEach(r=>{
-      if(r.type!=='booking')return;
+      if(r.type!=='booking'&&!(withIncome&&r.type==='income'))return;
       if(date&&r.date!==date)return;
       out.push(Object.assign({},r,{_brand:id}));
     });
@@ -1475,7 +1569,7 @@ function renderCal(){
     if(!dayMap[r.date])dayMap[r.date]={in:false,ex:false,bk:false};
     dayMap[r.date][r.type==='income'?'in':r.type==='expense'?'ex':'bk']=true;
   });
-  if(dualView)otherBookings().forEach(r=>{
+  if(dualView)otherBookings(null,true).forEach(r=>{
     if(!dayMap[r.date])dayMap[r.date]={in:false,ex:false,bk:false};
     dayMap[r.date].ob=true;
   });
@@ -1521,7 +1615,7 @@ function recTitle(r){
   if(r.type==='income'){
     const base=r.breakdown&&r.breakdown.base?r.breakdown.base.name:'收入';
     const extra=(r.breakdown&&r.breakdown.addons&&r.breakdown.addons.length)?'＋'+r.breakdown.addons.length+'項加價':'';
-    const bkT=r.bkTime?'🕒'+r.bkTime+' ':'';
+    const bkT=r.bkTime?r.bkTime+' ':'';
     return bkT+base+extra;
   }
   return r.category||'支出';
@@ -1554,12 +1648,13 @@ function recSub(r){
 function otherLi(r){
   const li=document.createElement('div'); li.className='rec-li other';
   const nm=brandName(r._brand);
+  const isIn=r.type==='income';
   li.innerHTML=
-    '<div class="ic bk">📅</div>'+
+    '<div class="ic '+(isIn?'in':'bk')+'">'+(isIn?'💅':'📅')+'</div>'+
     '<div class="body"><div class="t1"><span class="ob-tag">'+esc(nm)+'</span>'+esc(recTitle(r))+'</div><div class="t2">'+esc(recSub(r))+'</div></div>';
   li.style.cursor='pointer';
   li.onclick=()=>{
-    if(!confirm('這是「'+nm+'」的預約，要切換到「'+nm+'」去看或修改嗎？'))return;
+    if(!confirm('這是「'+nm+'」的'+(isIn?'紀錄（已結帳）':'預約')+'，要切換到「'+nm+'」去看或修改嗎？'))return;
     const ds=r.date;
     switchBrand(r._brand);
     const d=new Date(ds+'T00:00:00');
@@ -1625,7 +1720,7 @@ function renderDayPanel(){
       const chipsW=document.createElement('div'); chipsW.className='chips';
       effSlots(selDate).forEach(t=>{
         const ch=document.createElement('button'); ch.className='chip on';
-        ch.innerHTML=esc(t)+'　✕';
+        ch.innerHTML=esc(t)+'　'+ic('x');
         ch.onclick=()=>{
           const cur=effSlots(selDate).filter(x=>x!==t);
           opts.sched.days[selDate]={slots:cur};
@@ -1667,8 +1762,9 @@ function renderDayPanel(){
   }
   const all=live().filter(r=>r.date===selDate);
   let bks=all.filter(r=>r.type==='booking');
-  if(dualView)bks=bks.concat(otherBookings(selDate));
-  bks.sort((a,b)=>(a.time||'99').localeCompare(b.time||'99'));
+  if(dualView)bks=bks.concat(otherBookings(selDate,true));
+  /* 別家已結帳的收入，時間存在 bkTime（審查 #1246） */
+  bks.sort((a,b)=>(a.time||a.bkTime||'99').localeCompare(b.time||b.bkTime||'99'));
   const others=all.filter(r=>r.type!=='booking').sort((a,b)=>a.updatedAt-b.updatedAt);
   const rs=bks.concat(others);
   if(!rs.length){
@@ -2739,7 +2835,7 @@ function buildExpAdmin(){
     const chipsW=document.createElement('div'); chipsW.className='chips';
     opts.expCats[cat].forEach(name=>{
       const ch=document.createElement('button'); ch.className='chip on';
-      ch.innerHTML=esc(name)+'　✕';
+      ch.innerHTML=esc(name)+'　'+ic('x');
       ch.onclick=()=>{
         opts.expCats[cat]=opts.expCats[cat].filter(x=>x!==name);
         exSel.items=exSel.items.filter(x=>x!==name);
@@ -2937,12 +3033,12 @@ $('#okBtn').onclick=()=>{
     if(!bkSel.name.trim())return;
     /* 改到公休日：不硬擋，但再確認一次 */
     if(editDate!==origDate&&isOffDay(editDate)){
-      if(!confirm('💤 '+mdLabel(editDate)+' 是公休日，仍要把預約排在這天嗎？'))return;
+      if(!confirm(mdLabel(editDate)+' 是公休日，仍要把預約排在這天嗎？'))return;
     }
     /* 跨店提醒：這天已經排在其他品牌（一天只在一間店） */
     const busyO=otherBusy(editDate);
     if(busyO.length&&(editDate!==origDate||!wasEditing)){
-      if(!confirm('📍 '+mdLabel(editDate)+' 你在「'+otherBusyText(busyO)+'」已經有行程，仍要把預約排在這一家嗎？'))return;
+      if(!confirm(mdLabel(editDate)+' 你在「'+otherBusyText(busyO)+'」已經有行程，仍要把預約排在這一家嗎？'))return;
     }
     /* 撞單提醒：同一天且時間相距 90 分鐘內 */
     if(bkSel.time){
@@ -2959,7 +3055,7 @@ $('#okBtn').onclick=()=>{
           const n=r.type==='booking'?r.name:(r.customer||'已結帳客人');
           return t+' '+n;
         }).join('、');
-        if(!confirm('⚠️ 注意撞單：當天已有「'+who+'」的預約，時間很接近，仍要儲存嗎？'))return;
+        if(!confirm('注意撞單：當天已有「'+who+'」的預約，時間很接近，仍要儲存嗎？'))return;
       }
     }
     const dep=parseFloat(bkSel.deposit);
@@ -3496,13 +3592,12 @@ async function exportReport(){
   ctx.textAlign='left';
 
   /* E. 常客排行 */
-  top=card(hCardE,'💖 常客排行（累積）');
+  top=card(hCardE,'常客排行（累積）');
   if(vips.length){
-    const medals=['🥇','🥈','🥉'];
     let vy=top+58;
     vips.forEach((v,i)=>{
-      ctx.fillStyle=BROWN; ctx.font=F('400',30);
-      ctx.fillText(medals[i]||String(i+1),PAD+40,vy);
+      ctx.fillStyle=BROWN; ctx.font=F('700',30);
+      ctx.fillText(String(i+1)+'.',PAD+40,vy);   /* 匯出圖片不放表情符號（Q57A） */
       ctx.font=F('700',30);
       ctx.fillText(v.name,PAD+110,vy);
       ctx.fillStyle=SOFT; ctx.font=F('400',26); ctx.textAlign='right';
@@ -3812,8 +3907,8 @@ function buildLookTab(body){
         'background:'+S.cream+';border:3px solid '+(on?S.btn:'var(--line)')+';'+
         'box-shadow:'+(on?'0 0 0 3px rgba(131,135,195,.25)':'var(--shadow-sm)')+';cursor:pointer';
       const lite=btnTextColor(S.cream)==='#FFF9F2';
-      const editIcon=item.builtin?'':'<span class="set-edit" data-id="'+item.id+'" title="編輯這套配色" style="cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:rgba(255,255,255,.35);border:1.5px solid rgba(255,255,255,.7);font-size:13px;flex:none">✎</span>';
-      b.innerHTML='<div style="display:flex;align-items:center;gap:4px;font-weight:800;font-size:14px;color:'+(lite?'#FFF9F2':S.brown)+'"><span style="flex:1">'+esc(S.name)+(on?'　✓':'')+'</span>'+editIcon+'</div>'+
+      const editIcon=item.builtin?'':'<span class="set-edit" data-id="'+item.id+'" title="編輯這套配色" style="cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:rgba(255,255,255,.35);border:1.5px solid rgba(255,255,255,.7);font-size:13px;flex:none">'+ic('pencil')+'</span>';
+      b.innerHTML='<div style="display:flex;align-items:center;gap:4px;font-weight:800;font-size:14px;color:'+(lite?'#FFF9F2':S.brown)+'"><span style="flex:1">'+esc(S.name)+(on?'　'+ic('check'):'')+'</span>'+editIcon+'</div>'+
         '<div style="display:flex;gap:5px;margin-top:8px">'+[S.btn,S.brown,S.brownSoft,S.bk,S.milk].map(swatch).join('')+'</div>';
       b.onclick=(e)=>{
         if(e.target.classList&&e.target.classList.contains('set-edit')){
@@ -3842,7 +3937,7 @@ function buildLookTab(body){
   /* 若目前選的是自訂 SET，給編輯／刪除 */
   const cur=customSets().find(c=>c.id===theme.set);
   if(cur){
-    const ed=document.createElement('button'); ed.className='mini-btn'; ed.textContent='✎ 編輯';
+    const ed=document.createElement('button'); ed.className='mini-btn'; ed.innerHTML=ic('pencil')+'編輯';
     ed.onclick=()=>openColorEditor(cur.id);
     const del=document.createElement('button'); del.className='mini-btn'; del.textContent='🗑 刪除';
     del.onclick=()=>{
@@ -4019,7 +4114,7 @@ function renderSchedCfg(){
   const slotChips=document.createElement('div'); slotChips.className='chips';
   opts.sched.slots.slice().sort().forEach(t=>{
     const ch=document.createElement('button'); ch.className='chip on';
-    ch.innerHTML=esc(t)+'　✕';
+    ch.innerHTML=esc(t)+'　'+ic('x');
     ch.onclick=()=>{
       opts.sched.slots=opts.sched.slots.filter(x=>x!==t);
       saveSched(); renderSchedCfg(); renderSchedPage();
@@ -4088,7 +4183,7 @@ function renderSchedCfg(){
   cpBtns.appendChild(dupSched);
   const curSched=customSets().find(c=>c.id===opts.sched.themeSet);
   if(curSched){
-    const edS=document.createElement('button'); edS.className='mini-btn'; edS.textContent='✎ 編輯這套';
+    const edS=document.createElement('button'); edS.className='mini-btn'; edS.innerHTML=ic('pencil')+'編輯這套';
     edS.onclick=()=>openColorEditor(curSched.id,'sched');
     cpBtns.appendChild(edS);
   }
@@ -5025,6 +5120,12 @@ window.addEventListener('storage',e=>{
 });
 
 /* ========= 啟動 ========= */
+/* 表情符號換成線條圖示：先換一次整頁，之後新畫出來的也自動換（Q57A） */
+iconizeTree(document.body);
+new MutationObserver(ms=>ms.forEach(m=>{
+  if(m.type==='characterData')iconizeText(m.target);
+  else m.addedNodes.forEach(iconizeTree);
+})).observe(document.body,{childList:true,subtree:true,characterData:true});
 applyTheme();
 renderCal();
 if(window.PPCloud&&PPCloud.enabled)PPCloud.init(cloudAdapter());

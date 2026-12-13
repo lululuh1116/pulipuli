@@ -15,10 +15,11 @@ object Look {
     const val PINK = 0xFFF28DB2.toInt()
     const val PURPLE = 0xFF9B7BEA.toInt()
 
-    /* App 裡給選的 8 個顏色（也可以自己輸入色碼）。 */
+    /* App 裡給選的 10 個顏色（也可以自己輸入色碼）。 */
     val PRESETS = listOf(
         "粉紅" to PINK, "紫" to PURPLE, "藍" to 0xFF5B9BF0.toInt(), "青" to 0xFF35B8A8.toInt(),
         "綠" to 0xFF62B866.toInt(), "黃" to 0xFFE0A92E.toInt(), "橘" to 0xFFEE8545.toInt(), "紅" to 0xFFE25B55.toInt(),
+        "黑" to 0xFF222222.toInt(), "白" to 0xFFFFFFFF.toInt(),   // LULU 2026-12-13：顏色選項要有黑白
     )
 
     fun isNight(context: Context, mode: Int): Boolean = when (mode) {

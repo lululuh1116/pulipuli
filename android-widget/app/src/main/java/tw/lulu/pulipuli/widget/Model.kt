@@ -15,7 +15,19 @@ data class Brand(
     val bookSvc: List<Item>,
     val slots: List<String>,
     val days: Map<String, DayCfg>,
+    val commission: Commission = Commission(),
 )
+
+/* 抽成設定（網頁版 commissionCfg：opts.commission）。legacyRate＝舊紀錄沒存比例時用的；cap＝每月上限（null＝沒有上限）。 */
+data class Commission(val enabled: Boolean = false, val rate: Double = 0.0, val legacyRate: Double = 0.0, val cap: Long? = null)
+
+/* 財務頁用的一筆收入或支出。rate＝這筆收入存的抽成比例（沒存是 null）。 */
+data class FinRec(val brand: String, val type: String, val date: String, val amount: Double, val rate: Double?)
+
+/* 一家店一個月的財務：收入（未扣抽成）、抽成、支出、來客數（收入筆數）。 */
+data class FinSum(val gross: Double, val commission: Long, val expense: Double, val count: Int) {
+    val net: Double get() = gross - commission
+}
 
 data class DayCfg(val off: Boolean, val slots: List<String>?)
 
@@ -96,6 +108,42 @@ object Rules {
         val counts = brands.map { b -> all.count { it.type == "booking" && it.brand == b.id && it.date == ymd } }
         val off = brands.isNotEmpty() && brands.all { isOffDay(it, ymd) } && counts.sum() == 0
         Day(d, counts, off)
+    }
+
+    /* 任一週的七格（LULU 2026-12-13 Q55A：‹ › 換上週／下週）。今天以前的日子用 past（那幾天的預約＋已結帳），
+       今天以後用 upcoming。past 是 null（還沒讀到）時，過去的日子 counts 是 null。 */
+    data class WeekDay(val date: LocalDate, val counts: List<Int>?, val off: Boolean) {
+        val total: Int get() = counts?.sum() ?: 0
+    }
+
+    fun weekFrom(start: LocalDate, all: List<Booking>, past: List<Booking>?, brands: List<Brand>, today: LocalDate): List<WeekDay> =
+        (0L until 7L).map { i ->
+            val d = start.plusDays(i)
+            val ymd = d.toString()
+            val counts: List<Int>? = if (d.isBefore(today)) {
+                past?.let { p -> brands.map { b -> p.count { it.brand == b.id && it.date == ymd && (it.type == "booking" || it.type == "income") } } }
+            } else brands.map { b -> all.count { it.type == "booking" && it.brand == b.id && it.date == ymd } }
+            val off = !d.isBefore(today) && brands.isNotEmpty() && brands.all { isOffDay(it, ymd) } && (counts?.sum() ?: 0) == 0
+            WeekDay(d, counts, off)
+        }
+
+    /* 選到過去的某一天：那天的預約和已結帳，照時間排。 */
+    fun pastDay(past: List<Booking>, ymd: String): List<Booking> =
+        past.filter { it.date == ymd && (it.type == "booking" || it.type == "income") }
+            .sortedWith(compareBy({ toMin(it.time) ?: 24 * 60 }, { it.name }))
+
+    /* 一家店一個月的財務（跟網頁版 monthCommission 一樣：每筆四捨五入後加總，再套每月上限）。 */
+    fun monthSummary(recs: List<FinRec>, brand: Brand): FinSum {
+        val mine = recs.filter { it.brand == brand.id }
+        val income = mine.filter { it.type == "income" }
+        val gross = income.sumOf { it.amount }
+        val raw = income.sumOf { r ->
+            val rate = (r.rate ?: brand.commission.legacyRate).coerceIn(0.0, 1.0)
+            Math.round(r.amount * rate)
+        }
+        val cap = brand.commission.cap
+        val commission = if (cap == null) raw else minOf(raw, cap)
+        return FinSum(gross, commission, mine.filter { it.type == "expense" }.sumOf { it.amount }, income.size)
     }
 
     /* 列表：沒選日子＝今天起全部；選了＝只有那天。 */

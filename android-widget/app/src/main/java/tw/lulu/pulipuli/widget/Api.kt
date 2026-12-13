@@ -145,13 +145,19 @@ object Api {
 
     /* 只拿小工具用得到的設定：店名、預約服務清單、預約表時段。 */
     fun options(context: Context): Result = authed(context, "GET",
-        "/rest/v1/brand_options?select=brand_id,store:payload->store,bookSvc:payload->bookSvc,sched:payload->sched&order=brand_id")
+        "/rest/v1/brand_options?select=brand_id,store:payload->store,bookSvc:payload->bookSvc,sched:payload->sched,commission:payload->commission&order=brand_id")
 
     fun upcoming(context: Context, fromYmd: String): Result = authed(context, "GET",
         "/rest/v1/records?select=brand_id,id,payload&deleted=is.false&type=eq.booking&date=gte.${enc(fromYmd)}" +
             "&order=date,id&limit=${Config.UPCOMING_LIMIT}")
 
     const val DAY_LIMIT = 500
+    const val RANGE_LIMIT = 3000
+
+    /* 一段日子的紀錄（types 例：booking,income 或 income,expense）。上週的七格、財務頁用。 */
+    fun range(context: Context, fromYmd: String, toYmd: String, types: String): Result = authed(context, "GET",
+        "/rest/v1/records?select=brand_id,id,payload&deleted=is.false&type=in.(${types.split(",").joinToString(",") { enc(it.trim()) }})" +
+            "&date=gte.${enc(fromYmd)}&date=lte.${enc(toYmd)}&order=date,id&limit=$RANGE_LIMIT")
 
     /* 某一天兩家店的預約和收入（新增預約時檢查撞單、跨店用）。 */
     fun day(context: Context, ymd: String): Result = authed(context, "GET",

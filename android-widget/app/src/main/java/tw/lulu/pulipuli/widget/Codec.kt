@@ -16,6 +16,12 @@ object Codec {
         }
     }
 
+    /* 是數字才算（字串、NaN 都不算），跟網頁版 typeof==='number'&&isFinite 一樣。 */
+    private fun num(o: JSONObject, k: String): Double? {
+        val v = o.opt(k)
+        return if (v is Number && v.toDouble().isFinite()) v.toDouble() else null
+    }
+
     private fun strings(a: JSONArray?): List<String> =
         if (a == null) emptyList() else (0 until a.length()).map { a.optString(it, "") }.filter { Rules.toMin(it) != null }
 
@@ -47,7 +53,20 @@ object Codec {
             }
             val svc = JSONArray()
             items(o?.optJSONArray("bookSvc")).forEach { svc.put(JSONObject().put("name", it.name).put("price", it.price)) }
+            // 抽成設定（網頁版 commissionCfg 同一套規則）
+            val c = o?.optJSONObject("commission")
+            val enabled = c?.optBoolean("enabled", false) ?: false
+            val rate = c?.let { num(it, "rate") }?.coerceIn(0.0, 1.0) ?: 0.0
+            val legacy = c?.let { num(it, "legacyRate") }?.coerceIn(0.0, 1.0) ?: (if (enabled) rate else 0.0)
+            val capRaw = c?.opt("monthlyCap")
+            val cap = when (capRaw) {
+                null, JSONObject.NULL, "" -> null
+                else -> capRaw.toString().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }?.let { Math.round(it) }
+            }
+            val comm = JSONObject().put("enabled", enabled).put("rate", rate).put("legacyRate", legacy)
+            if (cap != null) comm.put("cap", cap)
             brandsOut.put(JSONObject()
+                .put("commission", comm)
                 .put("id", id)
                 .put("name", p.str("name").ifBlank { storeName })
                 .put("short", Rules.shortName(storeName, p.str("name")))
@@ -112,14 +131,13 @@ object Codec {
                         days[k] = DayCfg(c.optBoolean("off", false), c.optJSONArray("slots")?.let { strings(it) })
                     }
                 }
+                val cm = o.optJSONObject("commission")
                 Brand(o.str("id"), o.str("name"), o.str("short"), items(o.optJSONArray("bookSvc")),
-                    strings(o.optJSONArray("slots")), days)
+                    strings(o.optJSONArray("slots")), days,
+                    if (cm == null) Commission() else Commission(cm.optBoolean("enabled", false), cm.optDouble("rate", 0.0),
+                        cm.optDouble("legacyRate", 0.0), if (cm.has("cap")) cm.optLong("cap") else null))
             }
-            val bk = j.optJSONArray("bookings") ?: JSONArray()
-            val bookings = (0 until bk.length()).mapNotNull { bk.optJSONObject(it) }.map { o ->
-                Booking(o.str("brand"), o.str("id"), o.str("type"), o.str("date"), o.str("time"), o.str("name"), o.str("channel"),
-                    items(o.optJSONArray("plans")), o.str("planNote"), o.optDouble("deposit", 0.0).takeIf { !it.isNaN() } ?: 0.0)
-            }
+            val bookings = bookingsFromJson(j.optJSONArray("bookings") ?: JSONArray())
             Cache(brands, bookings, j.optBoolean("truncated", false))
         } catch (e: Exception) {
             null
@@ -148,4 +166,24 @@ object Codec {
         if (!keepPlans) { out.put("plans", fresh.getJSONArray("plans")); out.remove("plan") }
         return out
     }
+
+    /* 雲端 records（收入、支出）→ 財務頁用的紀錄。刪掉的不算；金額不是數字的不算。 */
+    fun finRecs(body: String): List<FinRec> {
+        val a = JSONArray(body)
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { row ->
+            val p = row.optJSONObject("payload") ?: return@mapNotNull null
+            if (p.optBoolean("deleted", false)) return@mapNotNull null
+            val type = p.str("type")
+            if (type != "income" && type != "expense") return@mapNotNull null
+            val amount = num(p, "amount") ?: return@mapNotNull null
+            FinRec(row.str("brand_id"), type, p.str("date"), amount, num(p, "commissionRate")?.coerceIn(0.0, 1.0))
+        }
+    }
+
+    /* toJson 存的格式 → Booking（快取、上週紀錄都用）。 */
+    fun bookingsFromJson(bk: JSONArray): List<Booking> =
+        (0 until bk.length()).mapNotNull { bk.optJSONObject(it) }.map { o ->
+            Booking(o.str("brand"), o.str("id"), o.str("type"), o.str("date"), o.str("time"), o.str("name"), o.str("channel"),
+                items(o.optJSONArray("plans")), o.str("planNote"), o.optDouble("deposit", 0.0).takeIf { !it.isNaN() } ?: 0.0)
+        }
 }
