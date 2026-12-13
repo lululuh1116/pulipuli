@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 深色（跟 ALAYA 小工具同一組）。 -->
+<resources>
+    <color name="widget_bg">#FF1B1F24</color>
+    <color name="widget_text">#E8EDF2</color>
+    <color name="widget_sub">#A3AEB9</color>
+    <color name="widget_warn">#FFB45C</color>
+    <color name="widget_bad">#FF6A5F</color>
+    <color name="chip_off">#26303A</color>
+    <color name="app_page">#121418</color>
+    <color name="app_line">#333A47</color>
+    <color name="icon_bg">#FFFFFF</color>
+    <color name="brand">#F28DB2</color>
+    <color name="app_ok">#3FB27F</color>
+    <color name="app_btn_text">#FFFFFF</color>
+</resources>

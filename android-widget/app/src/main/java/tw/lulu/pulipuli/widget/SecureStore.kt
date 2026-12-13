@@ -91,6 +91,7 @@ class Store(context: Context) {
         prefs.edit()
             .remove(K_ACCESS).remove(K_REFRESH).remove(K_ACCESS_EXP).remove(K_ROLE)
             .remove(K_CACHE).remove(K_FETCHED_AT).remove(K_LAST_ERROR).remove(K_LAST_ATTEMPT_AT).remove(K_PENDING)
+            .remove(K_SELECTED_DAY)
             .putString(K_LOGIN_STATE, state)
             .commit()
     }
@@ -121,6 +122,25 @@ class Store(context: Context) {
 
     fun clearPending() { prefs.edit().remove(K_PENDING).commit() }
 
+    /* 外觀（Look）：MODE_SYSTEM／LIGHT／DARK；主色；每家店的顏色（沒設定就用預設）。登出不清掉。 */
+    val themeMode: Int get() = prefs.getInt(K_THEME, Look.MODE_SYSTEM)
+    val accent: Int get() = prefs.getInt(K_ACCENT, Look.PINK)
+    fun brandColor(brandId: String): Int? = if (prefs.contains(K_BRAND_COLOR + brandId)) prefs.getInt(K_BRAND_COLOR + brandId, 0) else null
+    fun saveThemeMode(v: Int) { prefs.edit().putInt(K_THEME, v).commit() }
+    fun saveAccent(v: Int) { prefs.edit().putInt(K_ACCENT, v).commit() }
+    fun saveBrandColor(brandId: String, v: Int) { prefs.edit().putInt(K_BRAND_COLOR + brandId, v).commit() }
+
+    /* 小工具上點選的那一天（點同一格取消）。過了那天自動當成沒選。 */
+    var selectedDay: String?
+        get() = prefs.getString(K_SELECTED_DAY, null)?.takeIf { it >= Fmt.today().toString() }
+        set(v) { prefs.edit().apply { if (v == null) remove(K_SELECTED_DAY) else putString(K_SELECTED_DAY, v) }.commit() }
+
+    /* 店家 LOGO 上次存的版本（內容的雜湊），一樣就不重存。 */
+    fun logoHash(brandId: String): String? = prefs.getString(K_LOGO_HASH + brandId, null)
+    fun saveLogoHash(brandId: String, h: String?) {
+        prefs.edit().apply { if (h == null) remove(K_LOGO_HASH + brandId) else putString(K_LOGO_HASH + brandId, h) }.commit()
+    }
+
     /* 新增預約小視窗記住上次用的管道（下次預設選它）。 */
     var lastChannel: String
         get() = prefs.getString(K_LAST_CHANNEL, null) ?: ""
@@ -143,6 +163,11 @@ class Store(context: Context) {
         private const val K_BG_TRANSPARENCY = "bg_transparency"
         private const val K_LAST_CHANNEL = "last_channel"
         private const val K_PENDING = "pending_enc"
+        private const val K_THEME = "theme_mode"
+        private const val K_ACCENT = "accent_color"
+        private const val K_BRAND_COLOR = "brand_color_"
+        private const val K_SELECTED_DAY = "selected_day"
+        private const val K_LOGO_HASH = "logo_hash_"
         const val DEFAULT_BG_TRANSPARENCY = 5
     }
 }

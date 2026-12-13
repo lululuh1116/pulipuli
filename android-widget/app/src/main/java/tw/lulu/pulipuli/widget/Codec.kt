@@ -63,6 +63,14 @@ object Codec {
         return JSONObject().put("brands", brandsOut).put("bookings", bookingsOut).put("truncated", rowsUp >= Config.UPCOMING_LIMIT)
     }
 
+    /* 雲端 brand_options（有 store）→ 每家店的 LOGO（data URL；沒有的是 null）。 */
+    fun logosOf(optionsJson: String): Map<String, String?> {
+        val a = JSONArray(optionsJson)
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.associate { o ->
+            o.str("brand_id") to o.optJSONObject("store")?.let { st -> if (st.isNull("logo")) null else st.optString("logo", "").ifBlank { null } }
+        }
+    }
+
     /* 雲端 records 列（brand_id, id, payload）→ Booking。收入只留有預約時間的（檢查撞單用）。 */
     fun recordsOf(body: String): List<Booking> {
         val a = JSONArray(body)

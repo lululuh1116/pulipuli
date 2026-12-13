@@ -17,6 +17,8 @@ class BookingDetailActivity : Activity() {
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
 
+    override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(Look.wrap(newBase))
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val store = Store(this)
@@ -65,9 +67,10 @@ class BookingDetailActivity : Activity() {
             }
         }
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(16f), 0, 0) }
-        buttons.addView(text("在 PuliPuli 打開", 14f, c(R.color.app_btn_text), bold = true).apply {
+        val accent = Store(this).accent
+        buttons.addView(text("在 PuliPuli 打開", 14f, Look.onColor(accent), bold = true).apply {
             gravity = Gravity.CENTER
-            background = bg(c(R.color.brand), 8f)
+            background = bg(accent, 8f)
             setOnClickListener {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Config.WEB_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 finish()

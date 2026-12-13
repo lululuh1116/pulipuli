@@ -78,6 +78,8 @@ class BookingEntryActivity : Activity() {
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
 
+    override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(Look.wrap(newBase))
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
@@ -91,6 +93,8 @@ class BookingEntryActivity : Activity() {
         brands = cache.brands
         brandId = intent.getStringExtra(EXTRA_BRAND)?.takeIf { id -> brands.any { it.id == id } } ?: brands.first().id
         channel = store.lastChannel
+        // 小工具上選了某一天再按「+ 預約」：日期直接帶那天
+        Fmt.parseDate(intent.getStringExtra(EXTRA_DATE))?.takeIf { !it.isBefore(Fmt.today()) }?.let { date = it }
         pending = Pending.parse(store.pendingJson)
         setContentView(build())
         render()
@@ -137,8 +141,8 @@ class BookingEntryActivity : Activity() {
     }
 
     private fun chip(label: String, on: Boolean, dim: Boolean = false, onClick: () -> Unit) = text(label, 13f,
-        if (on) getColor(R.color.app_btn_text) else getColor(if (dim) R.color.app_line else R.color.widget_text), bold = on).apply {
-        background = bg(if (on) getColor(R.color.brand) else getColor(R.color.chip_off), 7f)
+        if (on) Look.onColor(store.accent) else getColor(if (dim) R.color.app_line else R.color.widget_text), bold = on).apply {
+        background = bg(if (on) store.accent else getColor(R.color.chip_off), 7f)
         setPadding(dp(11f), dp(6f), dp(11f), dp(6f))
         setOnClickListener { if (isEnabled) onClick() }
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f) }
@@ -198,9 +202,9 @@ class BookingEntryActivity : Activity() {
         messageView = text("", 13f, c(R.color.widget_warn)).apply { visibility = View.GONE; layoutParams = lp(10f) }
         root.addView(messageView)
 
-        saveButton = text("存", 16f, c(R.color.app_btn_text), bold = true).apply {
+        saveButton = text("存", 16f, Look.onColor(store.accent), bold = true).apply {
             gravity = Gravity.CENTER
-            background = bg(c(R.color.brand), 9f)
+            background = bg(store.accent, 9f)
             setOnClickListener {
                 when {
                     done -> finish()
@@ -535,5 +539,6 @@ class BookingEntryActivity : Activity() {
 
     companion object {
         const val EXTRA_BRAND = "brand_id"
+        const val EXTRA_DATE = "date"
     }
 }
