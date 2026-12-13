@@ -6,7 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Bundle
+import android.os.Build
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -31,10 +31,6 @@ object WidgetRenderer {
     private val BTN_BG = intArrayOf(R.id.bk_btn_bg0, R.id.bk_btn_bg1)
     private val BTN_LOGO = intArrayOf(R.id.bk_btn_logo0, R.id.bk_btn_logo1)
     private val BTN_TEXT = intArrayOf(R.id.bk_btn_text0, R.id.bk_btn_text1)
-    private val ROW = intArrayOf(R.id.bk_row0, R.id.bk_row1, R.id.bk_row2, R.id.bk_row3, R.id.bk_row4, R.id.bk_row5)
-    private val ROW_LOGO = intArrayOf(R.id.bk_logo0, R.id.bk_logo1, R.id.bk_logo2, R.id.bk_logo3, R.id.bk_logo4, R.id.bk_logo5)
-    private val ROW_TIME = intArrayOf(R.id.bk_time0, R.id.bk_time1, R.id.bk_time2, R.id.bk_time3, R.id.bk_time4, R.id.bk_time5)
-    private val ROW_NAME = intArrayOf(R.id.bk_name0, R.id.bk_name1, R.id.bk_name2, R.id.bk_name3, R.id.bk_name4, R.id.bk_name5)
     private val WEEK = arrayOf("一", "二", "三", "四", "五", "六", "日")
 
     private fun ids(context: Context): IntArray =
@@ -46,7 +42,9 @@ object WidgetRenderer {
         val manager = AppWidgetManager.getInstance(context)
         val store = Store(context)
         val cache = Codec.readCache(store.cacheJson)
-        for (id in ids(context)) manager.updateAppWidget(id, views(context, store, cache, manager.getAppWidgetOptions(id)))
+        val all = ids(context)
+        for (id in all) manager.updateAppWidget(id, views(context, store, cache, id))
+        manager.notifyAppWidgetViewDataChanged(all, R.id.bk_list)   // 列表跟著重讀
     }
 
     /* 透明度 0～100 → alpha 0～255（透明度 0＝255 不透明）。 */
@@ -60,17 +58,14 @@ object WidgetRenderer {
 
     private fun openApp(context: Context) = activity(context, 1, Intent(context, MainActivity::class.java))
 
-    /* 能放幾筆：看高度。留白約 15dp、標題 18、七格 52、按鈕 42、說明 18、「還有」16，每筆 24。 */
-    private fun rowsFor(options: Bundle?, hasButtons: Boolean): Int {
-        val h = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) ?: 0
-        if (h <= 0) return 4
-        return ((h - 15 - 18 - 52 - (if (hasButtons) 42 else 0) - 18 - 16) / 24).coerceIn(0, ROW.size)
-    }
-
     private fun colored(text: String, color: Int): CharSequence =
         SpannableStringBuilder(text).apply { setSpan(ForegroundColorSpan(color), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
 
-    private fun views(context: Context, store: Store, cache: Codec.Cache?, options: Bundle?): RemoteViews {
+    /* 小工具上選的那一天（只認今天起七天內的合法日期）。列表服務也用這個。 */
+    fun selectedDay(store: Store, today: java.time.LocalDate): String? =
+        store.selectedDay?.let { Fmt.parseDate(it) }?.takeIf { !it.isBefore(today) && !it.isAfter(today.plusDays(6)) }?.toString()
+
+    private fun views(context: Context, store: Store, cache: Codec.Cache?, widgetId: Int): RemoteViews {
         val rv = RemoteViews(context.packageName, R.layout.widget_bookings)
         // 強制淺色／深色：自己上色；跟隨系統：用 colors.xml（系統切換時桌面會自動換）
         val forced: Look.Palette? = when (store.themeMode) {
@@ -84,8 +79,13 @@ object WidgetRenderer {
         fun chip(id: Int) { if (forced != null) rv.setInt(id, "setColorFilter", forced.chip) }
         if (forced != null) rv.setInt(R.id.widget_bg_img, "setColorFilter", forced.bg)
         rv.setInt(R.id.widget_bg_img, "setImageAlpha", alphaOf(store.bgTransparency))
-        text(R.id.bk_title); sub(R.id.bk_status); sub(R.id.bk_label); sub(R.id.bk_more)
+        text(R.id.bk_title); sub(R.id.bk_status); sub(R.id.bk_label)
         if (forced != null) rv.setTextColor(R.id.bk_message, forced.warn)
+
+        // 右下角：打開 PuliPuli 主畫面（網頁版）
+        rv.setInt(R.id.bk_home_bg, "setColorFilter", store.accent)
+        rv.setInt(R.id.bk_home_icon, "setColorFilter", Look.onColor(store.accent))
+        rv.setOnClickPendingIntent(R.id.bk_home, web(context))
 
         val loggedIn = store.loggedIn
         rv.setOnClickPendingIntent(R.id.bk_head, if (loggedIn) web(context) else openApp(context))
@@ -109,17 +109,15 @@ object WidgetRenderer {
             rv.setViewVisibility(R.id.wk_strip, View.GONE)
             rv.setViewVisibility(R.id.bk_btns, View.GONE)
             rv.setViewVisibility(R.id.bk_label, View.GONE)
-            ROW.forEach { rv.setViewVisibility(it, View.GONE) }
-            rv.setViewVisibility(R.id.bk_more, View.GONE)
+            rv.setViewVisibility(R.id.bk_list, View.GONE)
             rv.setOnClickPendingIntent(R.id.bk_message, openApp(context))
             return rv
         }
 
         val brands = cache.brands
         val colorOf = brands.withIndex().associate { (i, b) -> b.id to Look.brandColor(store, b, i) }
-        val shortOf = brands.associate { it.id to it.short }
         val today = Fmt.today()
-        val selected = store.selectedDay?.let { Fmt.parseDate(it) }?.takeIf { !it.isBefore(today) && !it.isAfter(today.plusDays(6)) }?.toString()
+        val selected = selectedDay(store, today)
 
         // ---- 七格 ----
         rv.setViewVisibility(R.id.wk_strip, View.VISIBLE)
@@ -158,7 +156,7 @@ object WidgetRenderer {
             // 按鈕用那家店的顏色（LULU 2026-12-13），字照底色亮度選黑或白
             val bc = colorOf[b.id] ?: store.accent
             rv.setInt(BTN_BG[i], "setColorFilter", bc)
-            val logo = Logos.load(context, b.id)
+            val logo = Logos.round(context, b.id)
             rv.setViewVisibility(BTN_LOGO[i], if (logo != null) View.VISIBLE else View.GONE)
             if (logo != null) rv.setImageViewBitmap(BTN_LOGO[i], logo)
             rv.setTextViewText(BTN_TEXT[i], "+ ${b.short} 預約")   // 有 LOGO 也寫店名（LULU 2026-12-13）
@@ -179,34 +177,14 @@ object WidgetRenderer {
             else -> "${Fmt.dayLabel(selected, today)} 的預約・再點一次那格回到全部"
         })
         if (selected == null && list.isEmpty()) rv.setTextViewText(R.id.bk_label, "今天起還沒有預約")
-        val max = rowsFor(options, canAdd)
-        ROW.forEachIndexed { i, rowId ->
-            val bk = list.getOrNull(i)
-            if (i >= max || bk == null) { rv.setViewVisibility(rowId, View.GONE); return@forEachIndexed }
-            rv.setViewVisibility(rowId, View.VISIBLE)
-            val logo = Logos.load(context, bk.brand)
-            if (logo != null) {
-                rv.setImageViewBitmap(ROW_LOGO[i], logo)
-            } else {
-                rv.setImageViewResource(ROW_LOGO[i], R.drawable.dot)
-                rv.setInt(ROW_LOGO[i], "setColorFilter", colorOf[bk.brand] ?: Look.PINK)
-            }
-            val head = (if (selected == null) Fmt.dayLabel(bk.date, today) + " " else "") + bk.time.ifEmpty { if (selected == null) "" else "沒填時間" }
-            rv.setTextViewText(ROW_TIME[i], head.trim())
-            // 今天的預約用那家店的顏色標出來
-            if (bk.date == today.toString()) rv.setTextColor(ROW_TIME[i], colorOf[bk.brand] ?: store.accent) else text(ROW_TIME[i])
-            rv.setTextViewText(ROW_NAME[i], bk.name.ifBlank { "客人" } + if (logo == null) "  " + (shortOf[bk.brand] ?: "") else "")
-            text(ROW_NAME[i])
-            val intent = Intent(context, BookingDetailActivity::class.java)
-                .putExtra(BookingDetailActivity.EXTRA_BRAND, bk.brand)
-                .putExtra(BookingDetailActivity.EXTRA_ID, bk.id)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            rv.setOnClickPendingIntent(rowId, activity(context, 100 + i, intent))
-        }
-        val more = list.size - minOf(max, list.size)
-        rv.setViewVisibility(R.id.bk_more, if (more > 0) View.VISIBLE else View.GONE)
-        rv.setTextViewText(R.id.bk_more, if (cache.truncated && selected == null) "還有 $more 筆以上" else "還有 $more 筆")
-        rv.setOnClickPendingIntent(R.id.bk_more, web(context))
+        // 列表交給 BookingListService（可以上下滑）
+        rv.setViewVisibility(R.id.bk_list, if (list.isEmpty()) View.GONE else View.VISIBLE)
+        val svc = Intent(context, BookingListService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+        svc.data = Uri.parse(svc.toUri(Intent.URI_INTENT_SCHEME))   // 每個小工具一個，不會共用到別的
+        rv.setRemoteAdapter(R.id.bk_list, svc)
+        val tpl = Intent(context, BookingDetailActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        rv.setPendingIntentTemplate(R.id.bk_list, PendingIntent.getActivity(context, 100, tpl,
+            PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)))
         return rv
     }
 

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 預約小工具（預設 4×4，可以拉大縮小；拉矮了少放幾筆）。大約 30 分鐘更新一次，新增預約後馬上更新。 -->
+<!-- 預約小工具（預設 4×4，可以拉大縮小；預約列表可以上下滑）。大約 30 分鐘更新一次，新增預約後馬上更新。 -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="250dp" android:minHeight="180dp"
     android:minResizeWidth="220dp" android:minResizeHeight="140dp"

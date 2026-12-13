@@ -3,6 +3,10 @@ package tw.lulu.pulipuli.widget
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Shader
 import android.util.Base64
 import java.io.File
 import java.security.MessageDigest
@@ -15,6 +19,7 @@ object Logos {
     private const val MAX_DATA_URL = 4 * 1024 * 1024   // 超過約 3MB 的圖片不處理
     private const val BAD = "bad:"
     private val memo = HashMap<String, Bitmap?>()
+    private val roundMemo = HashMap<String, Bitmap?>()
 
     private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
@@ -27,7 +32,7 @@ object Logos {
         if (dataUrl.isNullOrBlank()) {
             if (f.exists()) f.delete()
             store.saveLogoHash(brandId, null)
-            synchronized(memo) { memo.remove(brandId) }
+            synchronized(memo) { memo.remove(brandId); roundMemo.remove(brandId) }
             return
         }
         val hash = sha(dataUrl)
@@ -39,7 +44,7 @@ object Logos {
         val ok = try { tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } } catch (e: Exception) { false }
         if (!ok || !(tmp.renameTo(f) || (f.delete() && tmp.renameTo(f)))) { tmp.delete(); return }
         store.saveLogoHash(brandId, hash)
-        synchronized(memo) { memo[brandId] = bmp }
+        synchronized(memo) { memo[brandId] = bmp; roundMemo.remove(brandId) }
     }
 
     private fun decode(dataUrl: String): Bitmap? {
@@ -68,9 +73,25 @@ object Logos {
         b
     }
 
+    /* 圓形的 LOGO（LULU 2026-12-13：LOGO 改成圓形）。從中間裁成正方形再切圓；同一張重複用（小工具傳圖時才會去重）。 */
+    fun round(context: Context, brandId: String): Bitmap? {
+        synchronized(memo) { if (roundMemo.containsKey(brandId)) return roundMemo[brandId] }
+        val src = load(context, brandId)
+        val out = src?.let { b ->
+            val side = minOf(b.width, b.height)
+            val sq = Bitmap.createBitmap(b, (b.width - side) / 2, (b.height - side) / 2, side, side)
+            val o = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = BitmapShader(sq, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
+            Canvas(o).drawCircle(side / 2f, side / 2f, side / 2f, paint)
+            o
+        }
+        synchronized(memo) { roundMemo[brandId] = out }
+        return out
+    }
+
     /* 登出時清掉（換帳號不留前一個帳號的 LOGO）。 */
     fun clearAll(context: Context, store: Store) {
-        synchronized(memo) { memo.clear() }
+        synchronized(memo) { memo.clear(); roundMemo.clear() }
         File(context.filesDir, "logos").listFiles()?.forEach { it.delete() }
         store.clearLogoHashes()
     }

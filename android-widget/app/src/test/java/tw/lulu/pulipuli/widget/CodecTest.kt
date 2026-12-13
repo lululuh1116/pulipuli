@@ -67,4 +67,18 @@ class CodecTest {
             Codec.bookingPayload("mj4zzzzzz999", "2026-12-21", 1765560000001L, "小美", "", "", emptyList(), "", 300.0)).toString())
         assertTrue(p.getLong("updatedAt") > 0)
     }
+
+    @Test fun mergeEditKeepsOtherFields() {
+        val base = org.json.JSONObject("""{"id":"r1","type":"booking","date":"2026-12-20","name":"A","time":"13:00","channel":"IG",
+            "plans":[{"name":"單色","price":800,"extra":1}],"planNote":"","deposit":0,"phone":"0912","updatedAt":1}""")
+        val fresh = Codec.bookingPayload("r1", "2026-12-21", 2L, "B", "15:00", "LINE", listOf(Item("單色", 800.0)), "n", 300.0)
+        val kept = Codec.mergeEdit(base, fresh, keepPlans = true)
+        assertEquals("0912", kept.getString("phone"))
+        assertEquals("B", kept.getString("name"))
+        assertEquals("2026-12-21", kept.getString("date"))
+        assertEquals(1, kept.getJSONArray("plans").getJSONObject(0).getInt("extra"))
+        val changed = Codec.mergeEdit(base, fresh, keepPlans = false)
+        assertEquals(false, changed.getJSONArray("plans").getJSONObject(0).has("extra"))
+        assertEquals(300L, changed.get("deposit"))
+    }
 }

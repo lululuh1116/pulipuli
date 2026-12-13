@@ -139,4 +139,13 @@ object Codec {
             .put("name", name).put("time", time).put("channel", channel)
             .put("plans", pl).put("planNote", planNote).put("deposit", if (deposit > 0) num(deposit) else 0)
     }
+
+    /* 修改預約：以雲端讀到的那一版為底，只換表單上的欄位；其他欄位（網頁版才有的）原樣留著。
+       服務項目沒動就留原本的寫法（價格、舊格式都不變）。 */
+    fun mergeEdit(base: JSONObject, fresh: JSONObject, keepPlans: Boolean): JSONObject {
+        val out = JSONObject(base.toString())
+        for (k in listOf("id", "type", "date", "updatedAt", "name", "time", "channel", "planNote", "deposit")) out.put(k, fresh.get(k))
+        if (!keepPlans) { out.put("plans", fresh.getJSONArray("plans")); out.remove("plan") }
+        return out
+    }
 }

@@ -16,13 +16,13 @@
             <TextView android:id="@+id/bk_status" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
                 android:gravity="end" android:textSize="9sp" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" />
         </LinearLayout>
-        <LinearLayout android:id="@+id/bk_btns" android:layout_width="match_parent" android:layout_height="36dp" android:layout_marginTop="6dp"
+        <LinearLayout android:id="@+id/bk_btns" android:layout_width="match_parent" android:layout_height="40dp" android:layout_marginTop="6dp"
             android:orientation="horizontal">
             <FrameLayout android:id="@+id/bk_btn0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
                 <ImageView android:id="@+id/bk_btn_bg0" android:layout_width="match_parent" android:layout_height="match_parent"
                     android:src="@drawable/btn_round" android:scaleType="fitXY" android:importantForAccessibility="no" />
                 <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center">
-                    <ImageView android:id="@+id/bk_btn_logo0" android:layout_width="20dp" android:layout_height="20dp" android:layout_marginEnd="6dp"
+                    <ImageView android:id="@+id/bk_btn_logo0" android:layout_width="24dp" android:layout_height="24dp" android:layout_marginEnd="6dp"
                         android:scaleType="fitCenter" android:importantForAccessibility="no" android:visibility="gone" />
                     <TextView android:id="@+id/bk_btn_text0" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="13sp" android:textColor="@color/widget_text" android:singleLine="true" android:text="+ 預約" />
@@ -32,7 +32,7 @@
                 <ImageView android:id="@+id/bk_btn_bg1" android:layout_width="match_parent" android:layout_height="match_parent"
                     android:src="@drawable/btn_round" android:scaleType="fitXY" android:importantForAccessibility="no" />
                 <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center">
-                    <ImageView android:id="@+id/bk_btn_logo1" android:layout_width="20dp" android:layout_height="20dp" android:layout_marginEnd="6dp"
+                    <ImageView android:id="@+id/bk_btn_logo1" android:layout_width="24dp" android:layout_height="24dp" android:layout_marginEnd="6dp"
                         android:scaleType="fitCenter" android:importantForAccessibility="no" android:visibility="gone" />
                     <TextView android:id="@+id/bk_btn_text1" android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:textSize="13sp" android:textColor="@color/widget_text" android:singleLine="true" android:text="+ 預約" />
@@ -158,67 +158,17 @@
             android:layout_marginTop="8dp" android:textSize="13sp" android:textColor="@color/widget_warn" android:visibility="gone" android:text="" />
         <TextView android:id="@+id/bk_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
             android:textSize="10sp" android:textColor="@color/widget_sub" android:singleLine="true" android:visibility="gone" android:text="" />
-        <LinearLayout android:id="@+id/bk_row0" android:layout_width="match_parent" android:layout_height="24dp"
-            android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
-            <ImageView android:id="@+id/bk_logo0" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginEnd="6dp"
-                android:scaleType="fitCenter" android:importantForAccessibility="no" />
-            <TextView android:id="@+id/bk_time0" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textSize="13sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
-            <TextView android:id="@+id/bk_name0" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                android:layout_marginStart="8dp" android:textSize="13sp" android:textColor="@color/widget_text" android:singleLine="true"
-                android:ellipsize="end" android:text="" />
-        </LinearLayout>
-        <LinearLayout android:id="@+id/bk_row1" android:layout_width="match_parent" android:layout_height="24dp"
-            android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
-            <ImageView android:id="@+id/bk_logo1" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginEnd="6dp"
-                android:scaleType="fitCenter" android:importantForAccessibility="no" />
-            <TextView android:id="@+id/bk_time1" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textSize="13sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
-            <TextView android:id="@+id/bk_name1" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                android:layout_marginStart="8dp" android:textSize="13sp" android:textColor="@color/widget_text" android:singleLine="true"
-                android:ellipsize="end" android:text="" />
-        </LinearLayout>
-        <LinearLayout android:id="@+id/bk_row2" android:layout_width="match_parent" android:layout_height="24dp"
-            android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
-            <ImageView android:id="@+id/bk_logo2" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginEnd="6dp"
-                android:scaleType="fitCenter" android:importantForAccessibility="no" />
-            <TextView android:id="@+id/bk_time2" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textSize="13sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
-            <TextView android:id="@+id/bk_name2" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                android:layout_marginStart="8dp" android:textSize="13sp" android:textColor="@color/widget_text" android:singleLine="true"
-                android:ellipsize="end" android:text="" />
-        </LinearLayout>
-        <LinearLayout android:id="@+id/bk_row3" android:layout_width="match_parent" android:layout_height="24dp"
-            android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
-            <ImageView android:id="@+id/bk_logo3" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginEnd="6dp"
-                android:scaleType="fitCenter" android:importantForAccessibility="no" />
-            <TextView android:id="@+id/bk_time3" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textSize="13sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
-            <TextView android:id="@+id/bk_name3" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                android:layout_marginStart="8dp" android:textSize="13sp" android:textColor="@color/widget_text" android:singleLine="true"
-                android:ellipsize="end" android:text="" />
-        </LinearLayout>
-        <LinearLayout android:id="@+id/bk_row4" android:layout_width="match_parent" android:layout_height="24dp"
-            android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
-            <ImageView android:id="@+id/bk_logo4" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginEnd="6dp"
-                android:scaleType="fitCenter" android:importantForAccessibility="no" />
-            <TextView android:id="@+id/bk_time4" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textSize="13sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
-            <TextView android:id="@+id/bk_name4" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                android:layout_marginStart="8dp" android:textSize="13sp" android:textColor="@color/widget_text" android:singleLine="true"
-                android:ellipsize="end" android:text="" />
-        </LinearLayout>
-        <LinearLayout android:id="@+id/bk_row5" android:layout_width="match_parent" android:layout_height="24dp"
-            android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
-            <ImageView android:id="@+id/bk_logo5" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginEnd="6dp"
-                android:scaleType="fitCenter" android:importantForAccessibility="no" />
-            <TextView android:id="@+id/bk_time5" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:textSize="13sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
-            <TextView android:id="@+id/bk_name5" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                android:layout_marginStart="8dp" android:textSize="13sp" android:textColor="@color/widget_text" android:singleLine="true"
-                android:ellipsize="end" android:text="" />
-        </LinearLayout>
-        <TextView android:id="@+id/bk_more" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:textSize="10sp" android:textColor="@color/widget_sub" android:visibility="gone" android:text="" />
+        <!-- 預約列表：可以上下滑（LULU 2026-12-13）。最下面留空，不會被右下角的按鈕蓋住。 -->
+        <ListView android:id="@+id/bk_list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:layout_marginTop="2dp" android:divider="@null" android:dividerHeight="0dp" android:scrollbars="none"
+            android:paddingBottom="40dp" android:clipToPadding="false" android:visibility="gone" />
     </LinearLayout>
+    <!-- 右下角：打開 PuliPuli 主畫面（網頁版；LULU 2026-12-13） -->
+    <FrameLayout android:id="@+id/bk_home" android:layout_width="38dp" android:layout_height="38dp"
+        android:layout_gravity="bottom|end" android:layout_marginEnd="10dp" android:layout_marginBottom="10dp">
+        <ImageView android:id="@+id/bk_home_bg" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:src="@drawable/btn_circle" android:scaleType="fitXY" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/bk_home_icon" android:layout_width="20dp" android:layout_height="20dp" android:layout_gravity="center"
+            android:src="@drawable/ic_home" android:contentDescription="打開 PuliPuli" />
+    </FrameLayout>
 </FrameLayout>

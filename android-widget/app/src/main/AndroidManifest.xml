@@ -61,6 +61,12 @@
                 android:resource="@xml/widget_bookings_info" />
         </receiver>
 
+        <!-- 小工具可以上下滑的預約列表 -->
+        <service
+            android:name=".BookingListService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+
         <service
             android:name=".RefreshJobService"
             android:exported="false"

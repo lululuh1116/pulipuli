@@ -46,5 +46,8 @@ object Fmt {
         }
     }
 
+    /* 輸入框用：800 不寫成 800.0。 */
+    fun plain(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else v.toString()
+
     fun money(v: Double): String = "$" + (if (v == Math.floor(v)) v.toLong().toString() else v.toString())
 }

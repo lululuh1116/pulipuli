@@ -24,6 +24,8 @@ import java.util.UUID
 import org.json.JSONObject
 
 /* 新增預約小視窗（LULU 2026-12-13 Q38B、Q39、Q40A）：從小工具的「+ 預約」跳出來，浮在桌面上。
+   同一個小視窗也用來修改預約（LULU 2026-12-13：點客人進去要能改，不用進網頁版）：帶 EXTRA_EDIT_ID 打開，
+   先從雲端讀那筆的完整內容和版本，存的時候只換畫面上的欄位、其他欄位原樣留著，中間被別人改過就不蓋掉。
    欄位跟網頁版的預約一樣（客人名字、日期、時間、管道、預計做的服務、款式細節、訂金），
    存之前照網頁版問三個確認：公休日、這天已經在別家店有行程、同一家店時間差不到 90 分鐘（撞單）。
    寫入走雲端唯一的寫入入口 apply_mutation（跟網頁版同一支）；同一次按「存」重送，雲端只會寫一次。 */
@@ -39,17 +41,27 @@ class BookingEntryActivity : Activity() {
     /* 按「存」那一刻把內容凍結成一份（Pending），存在手機上（加密）。結果不明時表單鎖住，
        只能「再送一次」（同一個 mutationId、同一份內容，雲端只會寫一次）或「放棄」；
        小視窗關掉、轉橫、手機重開機後再打開，也是先處理這一筆（審查 #1228）。 */
-    private class Pending(val recordId: String, val mutationId: String, val brandId: String, val payload: JSONObject, val at: Long) {
+    private class Pending(val recordId: String, val mutationId: String, val brandId: String, val payload: JSONObject, val at: Long,
+                          val base: Long = 0L) {
+        val isEdit: Boolean get() = base > 0L
         fun toJson(): String = JSONObject().put("recordId", recordId).put("mutationId", mutationId).put("brandId", brandId)
-            .put("payload", payload).put("at", at).toString()
+            .put("payload", payload).put("at", at).put("base", base).toString()
         companion object {
             fun parse(json: String?): Pending? = try {
                 val j = JSONObject(json ?: return null)
-                Pending(j.getString("recordId"), j.getString("mutationId"), j.getString("brandId"), j.getJSONObject("payload"), j.getLong("at"))
+                Pending(j.getString("recordId"), j.getString("mutationId"), j.getString("brandId"), j.getJSONObject("payload"), j.getLong("at"),
+                    j.optLong("base", 0L))
             } catch (e: Exception) { null }
         }
     }
     private var pending: Pending? = null
+
+    /* 修改模式：editId 有值。baseRevision／basePayload 是從雲端讀到的那一版（讀到之前不能存）。 */
+    private var editId: String? = null
+    private var baseRevision: Long = 0L
+    private var basePayload: JSONObject? = null
+    private var originalPlans: List<String> = emptyList()
+    private val isEdit: Boolean get() = editId != null
     private var sending = false
     private var done = false
 
@@ -73,6 +85,7 @@ class BookingEntryActivity : Activity() {
     private lateinit var saveButton: TextView
     private lateinit var form: LinearLayout
     private lateinit var giveUpButton: TextView
+    private lateinit var titleView: TextView
 
     private val main = Handler(Looper.getMainLooper())
     private val d by lazy { resources.displayMetrics.density }
@@ -92,18 +105,24 @@ class BookingEntryActivity : Activity() {
         }
         brands = cache.brands
         brandId = intent.getStringExtra(EXTRA_BRAND)?.takeIf { id -> brands.any { it.id == id } } ?: brands.first().id
-        channel = store.lastChannel
+        editId = intent.getStringExtra(EXTRA_EDIT_ID)?.takeIf { it.isNotBlank() }
+        channel = if (isEdit) "" else store.lastChannel
         // 小工具上選了某一天再按「+ 預約」：日期直接帶那天
         Fmt.parseDate(intent.getStringExtra(EXTRA_DATE))?.takeIf { !it.isBefore(Fmt.today()) }?.let { date = it }
         pending = Pending.parse(store.pendingJson)
         setContentView(build())
+        if (isEdit) cache.bookings.firstOrNull { it.brand == brandId && it.id == editId }?.let { fill(it) }
         render()
         if (pending != null) showPendingPrompt() else loadDay(date.toString())
+        if (isEdit) loadRecord()
     }
 
     private fun alive() = !isFinishing && !isDestroyed
 
     private fun brand(): Brand = brands.first { it.id == brandId }
+
+    /* 修改時，這筆自己不算「撞單」「這天已有」。 */
+    private fun others(list: List<Booking>): List<Booking> = if (editId == null) list else list.filter { !(it.brand == brandId && it.id == editId) }
 
     /* 小視窗的顏色跟著目前選的店走（LULU 2026-12-13：顏色跟兩家店的標準色）。 */
     private fun colorOf(id: String): Int {
@@ -163,8 +182,8 @@ class BookingEntryActivity : Activity() {
         }
         form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(text("新增預約", 16f, c(R.color.widget_text), bold = true),
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        titleView = text(if (isEdit) "修改預約" else "新增預約", 16f, c(R.color.widget_text), bold = true)
+        head.addView(titleView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         head.addView(text("關閉", 13f, c(R.color.widget_sub)).apply {
             setPadding(dp(8f), dp(4f), dp(4f), dp(4f))
             setOnClickListener { finish() }
@@ -242,12 +261,15 @@ class BookingEntryActivity : Activity() {
 
     private fun render() {
         brandRow.removeAllViews()
-        brands.forEach { b -> brandRow.addView(chip(b.short, b.id == brandId, color = colorOf(b.id)) { brandId = b.id; chosen.clear(); render() }) }
+        // 修改時不能換店（換店等於另一筆紀錄）
+        brands.filter { !isEdit || it.id == brandId }.forEach { b ->
+            brandRow.addView(chip(b.short, b.id == brandId, color = colorOf(b.id)) { if (!isEdit) { brandId = b.id; chosen.clear(); render() } })
+        }
         renderDate()
         renderTimes()
         renderChannels()
         renderServices()
-        val locked = sending || pending != null || done
+        val locked = sending || pending != null || done || (isEdit && basePayload == null)
         setEnabledDeep(form, !locked)
         saveButton.alpha = if (sending) 0.5f else 1f
         saveButton.background = bg(tint(), 9f)
@@ -255,6 +277,8 @@ class BookingEntryActivity : Activity() {
         saveButton.text = when {
             done -> "關閉"
             pending != null -> "再送一次（不會存兩筆）"
+            isEdit && basePayload == null -> "讀取中…"
+            isEdit -> "存修改"
             else -> "存"
         }
         giveUpButton.visibility = if (pending != null && !sending && !done) View.VISIBLE else View.GONE
@@ -290,8 +314,9 @@ class BookingEntryActivity : Activity() {
     }
 
     /* 「這天已有：PuliPuli 15:00 布丁狗、OUO 已結帳 2 筆」 */
-    private fun dayLine(list: List<Booking>): String {
-        if (list.isEmpty()) return "這天兩家店都還沒有預約"
+    private fun dayLine(all: List<Booking>): String {
+        val list = others(all)
+        if (list.isEmpty()) return if (isEdit) "這天除了這筆，兩家店都沒有別的預約" else "這天兩家店都還沒有預約"
         val shortOf = brands.associate { it.id to it.short }
         val parts = list.sortedWith(compareBy({ it.brand != brandId }, { Rules.toMin(it.time) ?: 9999 })).map { b ->
             val who = if (b.type == "income") "${b.name.ifBlank { "客人" }}(已結帳)" else b.name.ifBlank { "客人" }
@@ -303,7 +328,7 @@ class BookingEntryActivity : Activity() {
     private fun renderTimes() {
         timeRow.removeAllViews()
         val ymd = date.toString()
-        val taken = (dayRecords[ymd] ?: emptyList()).filter { it.brand == brandId }.map { it.time }.toSet()
+        val taken = others(dayRecords[ymd] ?: emptyList()).filter { it.brand == brandId }.map { it.time }.toSet()
         val slots = Rules.slotsFor(brand(), ymd)
         slots.forEach { s -> timeRow.addView(chip(if (s in taken) "$s 已約" else s, time == s, dim = s in taken && time != s) { time = if (time == s) "" else s; renderTimes() }) }
         val custom = time.isNotEmpty() && time !in slots
@@ -351,6 +376,52 @@ class BookingEntryActivity : Activity() {
         messageView.visibility = if (msg.isNullOrEmpty()) View.GONE else View.VISIBLE
     }
 
+    /* ---------- 修改：讀那一筆 ---------- */
+
+    /* 把一筆預約填進表單。 */
+    private fun fill(b: Booking) {
+        nameView.setText(b.name)
+        Fmt.parseDate(b.date)?.let { date = it }
+        time = b.time
+        if (b.channel in Rules.CHANNELS) { channel = b.channel; channelOther.setText("") } else { channel = ""; channelOther.setText(b.channel) }
+        chosen.clear()
+        b.plans.forEach { chosen[it.name] = it }
+        originalPlans = chosen.keys.toList()
+        noteView.setText(b.planNote)
+        depositView.setText(if (b.deposit > 0) Fmt.plain(b.deposit) else "")
+    }
+
+    private fun loadRecord() {
+        val bid = brandId
+        val id = editId ?: return
+        Thread {
+            val r = Api.record(applicationContext, bid, id)
+            main.post {
+                if (!alive()) return@post
+                when (r) {
+                    is Api.Result.Ok -> {
+                        val row = try { org.json.JSONArray(r.body).optJSONObject(0) } catch (e: Exception) { null }
+                        val payload = row?.optJSONObject("payload")
+                        val bk = row?.takeIf { !it.optBoolean("deleted", false) }?.let { Codec.recordsOf(org.json.JSONArray().put(it).toString()).firstOrNull() }
+                        if (row == null || payload == null || bk == null || bk.type != "booking") {
+                            done = true
+                            showMessage("這筆預約已經不在了（可能剛結帳、改期或刪除）。")
+                        } else if (pending == null) {
+                            baseRevision = row.optLong("revision", 0L)
+                            basePayload = payload
+                            fill(bk)
+                            showMessage(null)
+                            loadDay(date.toString())
+                        }
+                    }
+                    is Api.Result.LoginNeeded -> showMessage("登入失效，請打開 App 重新登入")
+                    else -> showMessage("讀不到這筆預約的最新內容，請稍後再打開一次。")
+                }
+                render()
+            }
+        }.start()
+    }
+
     /* ---------- 讀某一天 ---------- */
 
     private fun fetchDay(ymd: String): Api.Result {
@@ -390,9 +461,12 @@ class BookingEntryActivity : Activity() {
         if (sending || pending != null) return
         val name = nameView.text.toString().trim()
         if (name.isEmpty()) { showMessage("先填客人名字"); nameView.requestFocus(); return }
+        if (isEdit && basePayload == null) return
         // 按下去這一刻的內容凍結起來；之後的確認、送出、提示都用這一份（審查 #1228）
-        val snap = Codec.bookingPayload(Rules.newId(System.currentTimeMillis()), date.toString(), System.currentTimeMillis(),
+        val now = System.currentTimeMillis()
+        val fresh = Codec.bookingPayload(editId ?: Rules.newId(now), date.toString(), now,
             name, time, currentChannel(), chosen.values.toList(), noteView.text.toString().trim(), deposit())
+        val snap = basePayload?.let { base -> Codec.mergeEdit(base, fresh, keepPlans = chosen.keys.toList() == originalPlans) } ?: fresh
         val bid = brandId
         sending = true
         showMessage("檢查這天的預約…")
@@ -415,12 +489,13 @@ class BookingEntryActivity : Activity() {
     }
 
     /* 跟網頁版同樣的三個確認，一個一個問；按取消就不存。 */
-    private fun confirmThen(bid: String, snap: JSONObject, day: List<Booking>?) {
+    private fun confirmThen(bid: String, snap: JSONObject, day0: List<Booking>?) {
         val ymd = snap.getString("date")
         val time = snap.getString("time")
         val b = brands.first { it.id == bid }
         val md = Fmt.parseDate(ymd)?.let { Fmt.md(it) } ?: ymd
         val asks = ArrayList<String>()
+        val day = day0?.let { others(it) }
         if (day == null) asks.add("這天的預約讀不完整，沒辦法檢查撞單和別家店的行程，仍要存嗎？")
         if (Rules.isOffDay(b, ymd)) asks.add("$md 是公休日，仍要把預約排在這天嗎？")
         if (day != null) {
@@ -438,7 +513,7 @@ class BookingEntryActivity : Activity() {
         fun next(i: Int) {
             if (!alive()) return
             if (i >= asks.size) {
-                val p = Pending(snap.getString("id"), UUID.randomUUID().toString(), bid, snap, System.currentTimeMillis())
+                val p = Pending(snap.getString("id"), UUID.randomUUID().toString(), bid, snap, System.currentTimeMillis(), if (isEdit) baseRevision else 0L)
                 store.savePending(p.toJson())   // 先記下來再送：送到一半被關掉，下次打開還找得到
                 pending = p
                 send(p)
@@ -467,7 +542,7 @@ class BookingEntryActivity : Activity() {
         showMessage("存檔中…")
         render()
         Thread {
-            val r = Api.addRecord(applicationContext, p.brandId, p.payload, p.mutationId)
+            val r = Api.saveRecord(applicationContext, p.brandId, p.payload, p.mutationId, p.base)
             main.post { onResult(p, r) }
         }.start()
     }
@@ -489,6 +564,11 @@ class BookingEntryActivity : Activity() {
         if (decided) pending = null
         when {
             r is Api.Result.Ok && status == "ok" -> { saved(p); return }
+            r is Api.Result.Ok && status == "conflict" && p.isEdit -> {
+                // 讀到之後，這筆在網頁版或別的手機被改過（或刪掉）了：不蓋掉別人的修改
+                done = true
+                showMessage("這筆預約剛剛在別的地方被改過，這次的修改沒有存。請關掉小視窗重新打開再改。")
+            }
             r is Api.Result.Ok && status == "conflict" -> {
                 // 新紀錄的 id 是這次才產生的，雲端已經有同一個 id 幾乎不可能（不是前一次按的那筆：同一次重送雲端回的是 ok）
                 done = true
@@ -510,7 +590,7 @@ class BookingEntryActivity : Activity() {
         val ymd = p.payload.optString("date")
         val t = p.payload.optString("time")
         val md = Fmt.parseDate(ymd)?.let { Fmt.md(it) } ?: ymd
-        Toast.makeText(applicationContext, "已新增預約：${p.payload.optString("name")}（${b?.short ?: ""} $md${if (t.isNotEmpty()) " $t" else ""}）",
+        Toast.makeText(applicationContext, (if (p.isEdit) "已修改預約：" else "已新增預約：") + "${p.payload.optString("name")}（${b?.short ?: ""} $md${if (t.isNotEmpty()) " $t" else ""}）",
             Toast.LENGTH_LONG).show()
         val app = applicationContext
         Thread { Refresher.refresh(app) }.start()   // 小工具馬上更新
@@ -525,7 +605,7 @@ class BookingEntryActivity : Activity() {
         val ymd = pl.optString("date")
         val md = Fmt.parseDate(ymd)?.let { Fmt.md(it) } ?: ymd
         val t = pl.optString("time")
-        showMessage("上一次按「存」的「${pl.optString("name")}　${b?.short ?: ""} $md${if (t.isNotEmpty()) " $t" else ""}」還不確定有沒有存進去。" +
+        showMessage("上一次按「存」的${if (p.isEdit) "修改" else ""}「${pl.optString("name")}　${b?.short ?: ""} $md${if (t.isNotEmpty()) " $t" else ""}」還不確定有沒有存進去。" +
             "按「再送一次」不會存兩筆；不要這筆就按「放棄這筆」。")
         render()
     }
@@ -539,6 +619,7 @@ class BookingEntryActivity : Activity() {
                 showMessage(null)
                 render()
                 loadDay(date.toString())
+                if (isEdit && basePayload == null) loadRecord()
                 val app = applicationContext
                 Thread { Refresher.refresh(app) }.start()
             }
@@ -549,5 +630,6 @@ class BookingEntryActivity : Activity() {
     companion object {
         const val EXTRA_BRAND = "brand_id"
         const val EXTRA_DATE = "date"
+        const val EXTRA_EDIT_ID = "edit_id"
     }
 }
