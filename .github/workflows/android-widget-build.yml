@@ -56,12 +56,13 @@ jobs:
           "$SIGNER" verify --verbose --print-certs "$APK" 2>&1 | tee signer.txt
           # 固定簽章的指紋；不一樣就表示簽章換掉了，手機會裝不上去（要先刪 App），直接讓流程失敗。
           grep -q "certificate SHA-256 digest: 877bb52e456d45d2f9f6972ca5f27411e82e640b302519860cec7b036f8c6ceb" signer.txt
-          cp "$APK" PuliPuli-widget.apk
+          # 檔名帶版本號（LULU 2026-12-13：檔名要寫編號），版本號跟 App 裡的 versionName 一樣：1.0.執行次數
+          cp "$APK" "PuliPuli-widget-1.0.${GITHUB_RUN_NUMBER}.apk"
 
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
-          name: PuliPuli-widget
-          path: android-widget/PuliPuli-widget.apk
+          name: PuliPuli-widget-1.0.${{ github.run_number }}
+          path: android-widget/PuliPuli-widget-1.0.${{ github.run_number }}.apk
           if-no-files-found: error
           retention-days: 30

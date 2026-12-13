@@ -177,7 +177,7 @@ README.md                     本文件
 - 小工具「PuliPuli 預約」（預設 4×3）：上面一家店一顆「+ 預約」（最多兩顆），下面今天起的預約（點一筆跳出細節小視窗，只看不改；要改到網頁版）。大約 30 分鐘更新一次，新增後馬上更新。
 - 新增預約小視窗（`BookingEntryActivity`）：欄位同網頁版預約；存之前同網頁版問三個確認（公休日、這天在別家店有行程、同店差不到 90 分鐘撞單）。寫入走 `apply_mutation`（base revision 0）；同一次按「存」重送用同一個 mutation_id，雲端只寫一次；內容改過才重送時，先查這筆 id 在雲端有沒有，避免存成兩筆。
 - 登入：網頁版同一組 email、密碼（只有 owner 能新增）。手機只存加密過的登入憑證（鑰匙在 Android Keystore），密碼不存。登出只登出這支手機（`scope=local`）。網頁版改密碼並登出其他裝置時，小工具要重新登入。
-- 打包：GitHub → Actions → android-widget-build → Run workflow，下載 `PuliPuli-widget`（解開是 APK）。合併申請改到 `android-widget/` 時會自動跑測試和打包檢查。簽章 `android-widget/app/pulipuli-widget-debug.keystore` 是自用 App 的除錯簽章（密碼照 Android 慣例 `android`），不是任何服務的金鑰。
+- 打包：GitHub → Actions → android-widget-build → Run workflow，下載 `PuliPuli-widget-1.0.N`（解開是 `PuliPuli-widget-1.0.N.apk`，N 是那次打包的編號，跟 App 版本號一樣）。合併申請改到 `android-widget/` 時會自動跑測試和打包檢查。簽章 `android-widget/app/pulipuli-widget-debug.keystore` 是自用 App 的除錯簽章（密碼照 Android 慣例 `android`），不是任何服務的金鑰。
 - 安裝後：設定 → 應用程式 → PuliPuli 小工具 → 電池 → 選「不受限制」，背景才會更新（三星預設會擋，ALAYA 小工具 2026-12-10 實測過）。
 - 測試：`cd android-widget && gradle testDebugUnitTest`（規則、資料轉換）；`node --test tests/widget-payload.test.js`（小工具新增的預約，網頁版白名單驗證後完全不變；`tests/fixtures/widget-payload.json` 由 `gradle testDebugUnitTest -PpayloadOut=…` 產生）。
 
