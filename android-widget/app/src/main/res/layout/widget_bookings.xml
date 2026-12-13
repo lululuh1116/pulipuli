@@ -11,8 +11,8 @@
         android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="7dp" android:paddingBottom="8dp">
         <LinearLayout android:id="@+id/bk_head" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:gravity="center_vertical">
-            <TextView android:id="@+id/bk_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="預約"
-                android:textSize="12sp" android:textStyle="bold" android:textColor="@color/widget_text" />
+            <TextView android:id="@+id/bk_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text=""
+                android:textSize="12sp" android:textStyle="bold" android:textColor="@color/widget_text" android:visibility="gone" />
             <TextView android:id="@+id/bk_status" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
                 android:gravity="end" android:textSize="9sp" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" />
         </LinearLayout>
@@ -39,8 +39,12 @@
                 </LinearLayout>
             </FrameLayout>
         </LinearLayout>
+        <!-- 七格左右的 ‹ ›：換上週／下週（LULU 2026-12-13 Q55A；桌面小工具不能左右滑，改成點） -->
         <LinearLayout android:id="@+id/wk_strip" android:layout_width="match_parent" android:layout_height="46dp" android:layout_marginTop="8dp"
-            android:orientation="horizontal">
+            android:orientation="horizontal" android:gravity="center_vertical">
+          <TextView android:id="@+id/wk_prev" android:layout_width="20dp" android:layout_height="match_parent" android:gravity="center"
+              android:text="‹" android:textSize="22sp" android:textColor="@color/widget_sub" android:contentDescription="上一週" />
+          <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="horizontal">
             <FrameLayout android:id="@+id/wk_cell0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
                 <ImageView android:id="@+id/wk_bg0" android:layout_width="match_parent" android:layout_height="match_parent"
                     android:src="@drawable/widget_btn" android:scaleType="fitXY" android:importantForAccessibility="no" />
@@ -153,9 +157,84 @@
                         android:textSize="8sp" android:singleLine="true" android:text="" />
                 </LinearLayout>
             </FrameLayout>
+          </LinearLayout>
+          <TextView android:id="@+id/wk_next" android:layout_width="20dp" android:layout_height="match_parent" android:gravity="center"
+              android:text="›" android:textSize="22sp" android:textColor="@color/widget_sub" android:contentDescription="下一週" />
         </LinearLayout>
         <TextView android:id="@+id/bk_message" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="8dp" android:textSize="13sp" android:textColor="@color/widget_warn" android:visibility="gone" android:text="" />
+        <!-- 下面那塊：預約／財務（LULU 2026-12-13 Q55A：點一下切換） -->
+        <LinearLayout android:id="@+id/bk_tabs" android:layout_width="match_parent" android:layout_height="24dp" android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+            <FrameLayout android:id="@+id/tab_bk" android:layout_width="54dp" android:layout_height="match_parent">
+                <ImageView android:id="@+id/tab_bk_bg" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:src="@drawable/btn_round" android:scaleType="fitXY" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/tab_bk_text" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center"
+                    android:text="預約" android:textSize="12sp" android:textColor="@color/widget_text" />
+            </FrameLayout>
+            <FrameLayout android:id="@+id/tab_fin" android:layout_width="54dp" android:layout_height="match_parent" android:layout_marginStart="6dp">
+                <ImageView android:id="@+id/tab_fin_bg" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:src="@drawable/btn_round" android:scaleType="fitXY" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/tab_fin_text" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center"
+                    android:text="財務" android:textSize="12sp" android:textColor="@color/widget_text" />
+            </FrameLayout>
+        </LinearLayout>
+        <!-- 財務：兩家店某個月的收入、支出、來客數，可以扣抽成（預設扣） -->
+        <LinearLayout android:id="@+id/fin_box" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+            android:orientation="vertical" android:visibility="gone">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="28dp" android:orientation="horizontal" android:gravity="center">
+                <TextView android:id="@+id/fin_prev" android:layout_width="36dp" android:layout_height="match_parent" android:gravity="center"
+                    android:text="‹" android:textSize="22sp" android:textColor="@color/widget_sub" android:contentDescription="上個月" />
+                <TextView android:id="@+id/fin_month" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_text" android:text="" />
+                <TextView android:id="@+id/fin_next" android:layout_width="36dp" android:layout_height="match_parent" android:gravity="center"
+                    android:text="›" android:textSize="22sp" android:textColor="@color/widget_sub" android:contentDescription="下個月" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/fin_cm" android:layout_width="match_parent" android:layout_height="24dp" android:orientation="horizontal"
+                android:gravity="center_vertical|end">
+                <TextView android:id="@+id/fin_cm_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="6dp"
+                    android:textSize="11sp" android:textColor="@color/widget_text" android:text="扣抽成" />
+                <FrameLayout android:id="@+id/fin_cm_btn" android:layout_width="40dp" android:layout_height="22dp">
+                    <ImageView android:id="@+id/fin_cm_bg" android:layout_width="match_parent" android:layout_height="match_parent"
+                        android:src="@drawable/btn_round" android:scaleType="fitXY" android:importantForAccessibility="no" />
+                    <TextView android:id="@+id/fin_cm_text" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center"
+                        android:textSize="11sp" android:textStyle="bold" android:textColor="@color/widget_text" android:text="開" />
+                </FrameLayout>
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:orientation="horizontal">
+                <TextView android:id="@+id/fin_h0" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1.3" android:textSize="10sp" android:textColor="@color/widget_sub" android:text="" />
+                <TextView android:id="@+id/fin_h1" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1.4" android:gravity="end" android:textSize="10sp" android:textColor="@color/widget_sub" android:text="收入" />
+                <TextView android:id="@+id/fin_h2" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1.1" android:gravity="end" android:textSize="10sp" android:textColor="@color/widget_sub" android:text="支出" />
+                <TextView android:id="@+id/fin_h3" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="0.8" android:gravity="end" android:textSize="10sp" android:textColor="@color/widget_sub" android:text="來客" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/fin_row0" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="30dp"
+                android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+                <ImageView android:id="@+id/fin_logo0" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginEnd="5dp"
+                    android:scaleType="fitCenter" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/fin_name0" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1.3" android:gravity="start" android:textSize="12sp" android:textColor="@color/widget_text" android:text="" android:singleLine="true" />
+                <TextView android:id="@+id/fin_in0" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1.4" android:gravity="end" android:textSize="12sp" android:textColor="@color/widget_text" android:text="" />
+                <TextView android:id="@+id/fin_ex0" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1.1" android:gravity="end" android:textSize="12sp" android:textColor="@color/widget_text" android:text="" />
+                <TextView android:id="@+id/fin_cnt0" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="0.8" android:gravity="end" android:textSize="12sp" android:textColor="@color/widget_text" android:text="" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/fin_row1" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="30dp"
+                android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+                <ImageView android:id="@+id/fin_logo1" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginEnd="5dp"
+                    android:scaleType="fitCenter" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/fin_name1" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1.3" android:gravity="start" android:textSize="12sp" android:textColor="@color/widget_text" android:text="" android:singleLine="true" />
+                <TextView android:id="@+id/fin_in1" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1.4" android:gravity="end" android:textSize="12sp" android:textColor="@color/widget_text" android:text="" />
+                <TextView android:id="@+id/fin_ex1" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1.1" android:gravity="end" android:textSize="12sp" android:textColor="@color/widget_text" android:text="" />
+                <TextView android:id="@+id/fin_cnt1" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="0.8" android:gravity="end" android:textSize="12sp" android:textColor="@color/widget_text" android:text="" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/fin_rowt" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="30dp"
+                android:orientation="horizontal" android:gravity="center_vertical">
+                <TextView android:id="@+id/fin_namet" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1.3" android:gravity="start" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/widget_text" android:text="" android:singleLine="true" />
+                <TextView android:id="@+id/fin_int" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1.4" android:gravity="end" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/widget_text" android:text="" />
+                <TextView android:id="@+id/fin_ext" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1.1" android:gravity="end" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/widget_text" android:text="" />
+                <TextView android:id="@+id/fin_cntt" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="0.8" android:gravity="end" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/widget_text" android:text="" />
+            </LinearLayout>
+            <TextView android:id="@+id/fin_note" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+                android:textSize="10sp" android:textColor="@color/widget_sub" android:text="" android:visibility="gone" />
+        </LinearLayout>
         <TextView android:id="@+id/bk_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
             android:textSize="10sp" android:textColor="@color/widget_sub" android:singleLine="true" android:visibility="gone" android:text="" />
         <!-- 預約列表：可以上下滑（LULU 2026-12-13）。最下面留空，不會被右下角的按鈕蓋住。 -->

@@ -20,11 +20,22 @@ class BookingWidgetProvider : AppWidgetProvider() {
 
     /* 點七格的某一天（小工具送來的廣播）。 */
     override fun onReceive(context: Context, intent: android.content.Intent) {
-        if (intent.action == WidgetRenderer.ACTION_SELECT_DAY) {
-            WidgetRenderer.toggleDay(context, intent.getStringExtra(WidgetRenderer.EXTRA_DAY))
-            return
+        val step = intent.getIntExtra(WidgetRenderer.EXTRA_STEP, 0)
+        when (intent.action) {
+            WidgetRenderer.ACTION_SELECT_DAY -> WidgetRenderer.toggleDay(context, intent.getStringExtra(WidgetRenderer.EXTRA_DAY))
+            WidgetRenderer.ACTION_WEEK -> WidgetRenderer.changeWeek(context, step)
+            WidgetRenderer.ACTION_TAB -> WidgetRenderer.setTab(context, intent.getStringExtra(WidgetRenderer.EXTRA_TAB))
+            WidgetRenderer.ACTION_MONTH -> WidgetRenderer.changeMonth(context, step)
+            WidgetRenderer.ACTION_COMMISSION -> WidgetRenderer.toggleCommission(context)
+            else -> { super.onReceive(context, intent); return }
         }
-        super.onReceive(context, intent)
+        // 換到過去的週、打開財務頁：需要的資料到背景讀，讀到了再重畫
+        val app = context.applicationContext
+        val pending = goAsync()
+        Thread {
+            try { if (Extra.ensure(app)) WidgetRenderer.updateAll(app) } catch (e: Exception) { } finally { pending.finish() }
+        }.start()
+        return
     }
 
     override fun onEnabled(context: Context) {

@@ -49,5 +49,8 @@ object Fmt {
     /* 輸入框用：800 不寫成 800.0。 */
     fun plain(v: Double): String = if (v == Math.floor(v)) v.toLong().toString() else v.toString()
 
+    /* 財務頁：$12,800（四捨五入到元，加千分位）。 */
+    fun moneyK(v: Double): String = (if (v < 0) "-$" else "$") + String.format(java.util.Locale.US, "%,d", Math.round(Math.abs(v)))
+
     fun money(v: Double): String = "$" + (if (v == Math.floor(v)) v.toLong().toString() else v.toString())
 }

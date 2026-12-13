@@ -16,6 +16,7 @@ class BookingDetailActivity : Activity() {
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
     private var cache: Codec.Cache? = null
+    private var past = false
 
     override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(Look.wrap(newBase))
 
@@ -25,7 +26,10 @@ class BookingDetailActivity : Activity() {
         val cache = Codec.readCache(store.cacheJson)
         val brandId = intent.getStringExtra(EXTRA_BRAND) ?: ""
         val id = intent.getStringExtra(EXTRA_ID) ?: ""
-        val bk = cache?.bookings?.firstOrNull { it.brand == brandId && it.id == id }
+        // 過去的週（已結帳或沒結帳的預約）也看得到內容；過去的只看不改
+        val past = cache?.bookings?.none { it.brand == brandId && it.id == id } == true
+        val bk = cache?.bookings?.firstOrNull { it.brand == brandId && it.id == id } ?: Extra.findPast(store, brandId, id)
+        this.past = past
         val brand = cache?.brands?.firstOrNull { it.id == brandId }
         // 款式細節很長時整個小視窗可以捲（審查 #1229）
         this.cache = cache
@@ -54,6 +58,7 @@ class BookingDetailActivity : Activity() {
             val date = Fmt.parseDate(bk.date)?.let { Fmt.md(it) } ?: bk.date
             val lines = listOf(
                 "店" to (brand?.short ?: ""),
+                "狀態" to (if (bk.type == "income") "已結帳" else ""),
                 "時間" to (date + if (bk.time.isNotEmpty()) " " + bk.time else "（沒填時間）"),
                 "管道" to bk.channel,
                 "項目" to Rules.plansText(bk.plans),
@@ -70,7 +75,7 @@ class BookingDetailActivity : Activity() {
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(16f), 0, 0) }
         val store = Store(this)
         val color = brand?.let { b -> val i = cache?.brands?.indexOf(b) ?: 0; Look.brandColor(store, b, maxOf(0, i)) } ?: store.accent
-        if (bk != null && store.canWrite) {
+        if (bk != null && store.canWrite && !past) {
             buttons.addView(text("修改", 14f, Look.onColor(color), bold = true).apply {
                 gravity = Gravity.CENTER
                 background = bg(color, 21f)

@@ -1136,12 +1136,13 @@ function otherBrandRecs(id){
   return list;
 }
 function otherBrandIds(){return aliveBrands().map(b=>b.id).filter(id=>id!==curBrand);}
-/* 其他品牌的預約（會附上品牌 id）；date 不給就回全部 */
-function otherBookings(date){
+/* 其他品牌的預約（會附上品牌 id）；date 不給就回全部。
+   withIncome：連已結帳的收入一起（月曆的空心點、當天清單用；結帳後預約變成收入，不然一起看會看不到那天的行程） */
+function otherBookings(date,withIncome){
   const out=[];
   otherBrandIds().forEach(id=>{
     otherBrandRecs(id).forEach(r=>{
-      if(r.type!=='booking')return;
+      if(r.type!=='booking'&&!(withIncome&&r.type==='income'))return;
       if(date&&r.date!==date)return;
       out.push(Object.assign({},r,{_brand:id}));
     });
@@ -1475,7 +1476,7 @@ function renderCal(){
     if(!dayMap[r.date])dayMap[r.date]={in:false,ex:false,bk:false};
     dayMap[r.date][r.type==='income'?'in':r.type==='expense'?'ex':'bk']=true;
   });
-  if(dualView)otherBookings().forEach(r=>{
+  if(dualView)otherBookings(null,true).forEach(r=>{
     if(!dayMap[r.date])dayMap[r.date]={in:false,ex:false,bk:false};
     dayMap[r.date].ob=true;
   });
@@ -1554,12 +1555,13 @@ function recSub(r){
 function otherLi(r){
   const li=document.createElement('div'); li.className='rec-li other';
   const nm=brandName(r._brand);
+  const isIn=r.type==='income';
   li.innerHTML=
-    '<div class="ic bk">📅</div>'+
+    '<div class="ic '+(isIn?'in':'bk')+'">'+(isIn?'💅':'📅')+'</div>'+
     '<div class="body"><div class="t1"><span class="ob-tag">'+esc(nm)+'</span>'+esc(recTitle(r))+'</div><div class="t2">'+esc(recSub(r))+'</div></div>';
   li.style.cursor='pointer';
   li.onclick=()=>{
-    if(!confirm('這是「'+nm+'」的預約，要切換到「'+nm+'」去看或修改嗎？'))return;
+    if(!confirm('這是「'+nm+'」的'+(isIn?'紀錄（已結帳）':'預約')+'，要切換到「'+nm+'」去看或修改嗎？'))return;
     const ds=r.date;
     switchBrand(r._brand);
     const d=new Date(ds+'T00:00:00');
@@ -1667,7 +1669,7 @@ function renderDayPanel(){
   }
   const all=live().filter(r=>r.date===selDate);
   let bks=all.filter(r=>r.type==='booking');
-  if(dualView)bks=bks.concat(otherBookings(selDate));
+  if(dualView)bks=bks.concat(otherBookings(selDate,true));
   bks.sort((a,b)=>(a.time||'99').localeCompare(b.time||'99'));
   const others=all.filter(r=>r.type!=='booking').sort((a,b)=>a.updatedAt-b.updatedAt);
   const rs=bks.concat(others);

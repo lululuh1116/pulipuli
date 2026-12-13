@@ -41,6 +41,8 @@ object Refresher {
             }
             // 店家 LOGO：跟著店家設定一起抓，有變才重存（壞掉的 LOGO 不影響其他資料）
             try { Codec.logosOf(bodies[1]).forEach { (id, url) -> Logos.save(context, store, id, url) } } catch (e: Throwable) { }
+            // 正在看過去的週或財務頁：那些資料也一起更新（LULU 2026-12-13 Q55A）
+            try { Extra.ensure(context) } catch (e: Exception) { }
             Outcome.Ok
         } catch (e: Exception) {
             Outcome.Failed("雲端回的資料看不懂")

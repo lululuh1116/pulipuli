@@ -30,15 +30,17 @@ class BookingListService : RemoteViewsService() {
             if (cache == null || !store.loggedIn) { rows = emptyList(); return }
             val today = Fmt.today()
             val selected = WidgetRenderer.selectedDay(store, today)
+            val weekMode = selected == null && store.weekOffset != 0
             val colorOf = cache.brands.withIndex().associate { (i, b) -> b.id to Look.brandColor(store, b, i) }
             val shortOf = cache.brands.associate { it.id to it.short }
-            rows = Rules.listFor(cache.bookings, today, selected).map { bk ->
-                val head = (if (selected == null) Fmt.dayLabel(bk.date, today) + " " else "") +
-                    bk.time.ifEmpty { if (selected == null) "" else "沒填時間" }
+            rows = WidgetRenderer.listState(store, cache, today).items.map { bk ->
+                val head = (if (selected == null || weekMode) Fmt.dayLabel(bk.date, today) + " " else "") +
+                    bk.time.ifEmpty { if (selected != null) "沒填時間" else "" }
                 val c = colorOf[bk.brand] ?: Look.PINK
                 val logo = Logos.round(context, bk.brand)
                 Row(bk, head.trim(), if (bk.date == today.toString()) c else null,
-                    bk.name.ifBlank { "客人" } + if (logo == null) "  " + (shortOf[bk.brand] ?: "") else "", c)
+                    bk.name.ifBlank { "客人" } + (if (bk.type == "income") "（已結帳）" else "") +
+                        (if (logo == null) "  " + (shortOf[bk.brand] ?: "") else ""), c)
             }
         }
 

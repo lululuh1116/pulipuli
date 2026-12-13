@@ -91,7 +91,7 @@ class Store(context: Context) {
         prefs.edit()
             .remove(K_ACCESS).remove(K_REFRESH).remove(K_ACCESS_EXP).remove(K_ROLE)
             .remove(K_CACHE).remove(K_FETCHED_AT).remove(K_LAST_ERROR).remove(K_LAST_ATTEMPT_AT).remove(K_PENDING)
-            .remove(K_SELECTED_DAY)
+            .remove(K_SELECTED_DAY).remove(K_EXTRA)
             .putString(K_LOGIN_STATE, state)
             .commit()
     }
@@ -130,9 +130,9 @@ class Store(context: Context) {
     fun saveAccent(v: Int) { prefs.edit().putInt(K_ACCENT, v).commit() }
     fun saveBrandColor(brandId: String, v: Int) { prefs.edit().putInt(K_BRAND_COLOR + brandId, v).commit() }
 
-    /* 小工具上點選的那一天（點同一格取消）。過了那天自動當成沒選。 */
+    /* 小工具上點選的那一天（點同一格取消）。是不是在目前顯示的那一週，由 WidgetRenderer 檢查。 */
     var selectedDay: String?
-        get() = prefs.getString(K_SELECTED_DAY, null)?.takeIf { it >= Fmt.today().toString() }
+        get() = prefs.getString(K_SELECTED_DAY, null)
         set(v) { prefs.edit().apply { if (v == null) remove(K_SELECTED_DAY) else putString(K_SELECTED_DAY, v) }.commit() }
 
     /* 店家 LOGO 上次存的版本（內容的雜湊），一樣就不重存。 */
@@ -144,6 +144,32 @@ class Store(context: Context) {
     fun clearLogoHashes() {
         prefs.edit().apply { prefs.all.keys.filter { it.startsWith(K_LOGO_HASH) }.forEach { remove(it) } }.commit()
     }
+
+    /* 小工具顯示哪一週（0＝今天起七天，-1＝再往前七天…；LULU 2026-12-13 Q55A）。 */
+    var weekOffset: Int
+        get() = prefs.getInt(K_WEEK_OFFSET, 0).coerceIn(-MAX_WEEKS, MAX_WEEKS)
+        set(v) { prefs.edit().putInt(K_WEEK_OFFSET, v.coerceIn(-MAX_WEEKS, MAX_WEEKS)).commit() }
+
+    /* 下面那塊看「預約」還是「財務」。 */
+    var widgetTab: String
+        get() = if (prefs.getString(K_TAB, TAB_BOOKING) == TAB_FINANCE) TAB_FINANCE else TAB_BOOKING
+        set(v) { prefs.edit().putString(K_TAB, if (v == TAB_FINANCE) TAB_FINANCE else TAB_BOOKING).commit() }
+
+    /* 財務頁看哪個月（0＝這個月，-1＝上個月…）。 */
+    var financeMonthOffset: Int
+        get() = prefs.getInt(K_FIN_MONTH, 0).coerceIn(-MAX_MONTHS, MAX_MONTHS)
+        set(v) { prefs.edit().putInt(K_FIN_MONTH, v.coerceIn(-MAX_MONTHS, MAX_MONTHS)).commit() }
+
+    /* 財務頁扣不扣抽成（LULU 2026-12-13：預設要扣）。 */
+    var commissionOn: Boolean
+        get() = prefs.getBoolean(K_COMMISSION_ON, true)
+        set(v) { prefs.edit().putBoolean(K_COMMISSION_ON, v).commit() }
+
+    /* 上週的紀錄、各月財務（有客人名字，加密存）。格式見 Extra.kt。 */
+    val extraJson: String? get() = Crypto.decrypt(prefs.getString(K_EXTRA, null))
+    fun saveExtra(json: String) { prefs.edit().putString(K_EXTRA, Crypto.encrypt(json)).commit() }
+    fun extraTriedAt(key: String): Long = prefs.getLong(K_EXTRA_TRY + key, 0L)
+    fun saveExtraTried(key: String, at: Long) { prefs.edit().putLong(K_EXTRA_TRY + key, at).commit() }
 
     /* 新增預約小視窗記住上次用的管道（下次預設選它）。 */
     var lastChannel: String
@@ -173,5 +199,15 @@ class Store(context: Context) {
         private const val K_SELECTED_DAY = "selected_day"
         private const val K_LOGO_HASH = "logo_hash_"
         const val DEFAULT_BG_TRANSPARENCY = 5
+        const val TAB_BOOKING = "booking"
+        const val TAB_FINANCE = "finance"
+        const val MAX_WEEKS = 52
+        const val MAX_MONTHS = 60
+        private const val K_WEEK_OFFSET = "week_offset"
+        private const val K_TAB = "widget_tab"
+        private const val K_FIN_MONTH = "finance_month"
+        private const val K_COMMISSION_ON = "commission_on"
+        private const val K_EXTRA = "extra_enc"
+        private const val K_EXTRA_TRY = "extra_try_"
     }
 }
