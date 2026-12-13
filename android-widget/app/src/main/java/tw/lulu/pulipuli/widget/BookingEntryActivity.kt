@@ -168,7 +168,7 @@ class BookingEntryActivity : Activity() {
 
     private fun chip(label: String, on: Boolean, dim: Boolean = false, color: Int = tint(), onClick: () -> Unit) = text(label, 13f,
         if (on) Look.onColor(color) else getColor(if (dim) R.color.app_line else R.color.widget_text), bold = on).apply {
-        background = bg(if (on) color else getColor(R.color.chip_off), 7f)
+        background = bg(if (on) color else getColor(R.color.chip_off), 18f)   // 膠囊形（LULU 2026-12-13 Q50A 照預覽圖）
         setPadding(dp(11f), dp(6f), dp(11f), dp(6f))
         setOnClickListener { if (isEnabled) onClick() }
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6f) }
@@ -230,7 +230,7 @@ class BookingEntryActivity : Activity() {
 
         saveButton = text("存", 16f, Look.onColor(tint()), bold = true).apply {
             gravity = Gravity.CENTER
-            background = bg(tint(), 9f)
+            background = bg(tint(), 23f)
             setOnClickListener {
                 when {
                     done -> finish()
@@ -272,7 +272,7 @@ class BookingEntryActivity : Activity() {
         val locked = sending || pending != null || done || (isEdit && basePayload == null)
         setEnabledDeep(form, !locked)
         saveButton.alpha = if (sending) 0.5f else 1f
-        saveButton.background = bg(tint(), 9f)
+        saveButton.background = bg(tint(), 23f)
         saveButton.setTextColor(Look.onColor(tint()))
         saveButton.text = when {
             done -> "關閉"
