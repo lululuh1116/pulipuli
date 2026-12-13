@@ -63,6 +63,14 @@ object Codec {
         return JSONObject().put("brands", brandsOut).put("bookings", bookingsOut).put("truncated", rowsUp >= Config.UPCOMING_LIMIT)
     }
 
+    /* 雲端 brand_options（有 store）→ 每家店的 LOGO（data URL；沒有的是 null）。 */
+    fun logosOf(optionsJson: String): Map<String, String?> {
+        val a = JSONArray(optionsJson)
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.str("brand_id").isNotBlank() }.associate { o ->
+            o.str("brand_id") to o.optJSONObject("store")?.let { st -> if (st.isNull("logo")) null else st.optString("logo", "").ifBlank { null } }
+        }
+    }
+
     /* 雲端 records 列（brand_id, id, payload）→ Booking。收入只留有預約時間的（檢查撞單用）。 */
     fun recordsOf(body: String): List<Booking> {
         val a = JSONArray(body)
@@ -130,5 +138,14 @@ object Codec {
             .put("id", id).put("type", "booking").put("date", date).put("updatedAt", updatedAt)
             .put("name", name).put("time", time).put("channel", channel)
             .put("plans", pl).put("planNote", planNote).put("deposit", if (deposit > 0) num(deposit) else 0)
+    }
+
+    /* 修改預約：以雲端讀到的那一版為底，只換表單上的欄位；其他欄位（網頁版才有的）原樣留著。
+       服務項目沒動就留原本的寫法（價格、舊格式都不變）。 */
+    fun mergeEdit(base: JSONObject, fresh: JSONObject, keepPlans: Boolean): JSONObject {
+        val out = JSONObject(base.toString())
+        for (k in listOf("id", "type", "date", "updatedAt", "name", "time", "channel", "planNote", "deposit")) if (fresh.has(k)) out.put(k, fresh.get(k))
+        if (!keepPlans) { out.put("plans", fresh.getJSONArray("plans")); out.remove("plan") }
+        return out
     }
 }

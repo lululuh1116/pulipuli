@@ -84,6 +84,26 @@ object Rules {
             .sortedWith(compareBy({ it.date }, { toMin(it.time) ?: 24 * 60 }, { it.name }))
     }
 
+    /* 小工具上方的七格（LULU 2026-12-13 Q46 提案一、Q47 照建議：今天起連續七天）。
+       每格：日期、每家店幾筆預約（照 brands 的順序）、是不是休息（每家店那天都是公休，而且沒有預約）。 */
+    data class Day(val date: LocalDate, val counts: List<Int>, val off: Boolean) {
+        val total: Int get() = counts.sum()
+    }
+
+    fun week(all: List<Booking>, brands: List<Brand>, today: LocalDate): List<Day> = (0L until 7L).map { i ->
+        val d = today.plusDays(i)
+        val ymd = d.toString()
+        val counts = brands.map { b -> all.count { it.type == "booking" && it.brand == b.id && it.date == ymd } }
+        val off = brands.isNotEmpty() && brands.all { isOffDay(it, ymd) } && counts.sum() == 0
+        Day(d, counts, off)
+    }
+
+    /* 列表：沒選日子＝今天起全部；選了＝只有那天。 */
+    fun listFor(all: List<Booking>, today: LocalDate, selected: String?): List<Booking> {
+        val up = upcoming(all, today)
+        return if (selected == null) up else up.filter { it.date == selected }
+    }
+
     /* 紀錄 id：跟網頁版 uid() 同一種寫法（時間 36 進位＋6 碼亂數）。 */
     fun newId(nowMs: Long, rnd: java.util.Random = java.security.SecureRandom()): String {
         val chars = "0123456789abcdefghijklmnopqrstuvwxyz"

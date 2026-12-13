@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 圖示：一片指甲（粉色）加一個小加號。 -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#F28DB2" android:pathData="M42,40c0,-6 5,-10 12,-10s12,4 12,10v26c0,6 -5,10 -12,10s-12,-4 -12,-10z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M70,62h4v8h8v4h-8v8h-4v-8h-8v-4h8z" />
-</vector>

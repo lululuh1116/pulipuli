@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 小工具「+ 預約」按鈕底。 -->
+<!-- 小工具的按鈕、日期格底色。強制淺色／深色時由程式用 setColorFilter 換色。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#26303A" />
-    <corners android:radius="9dp" />
+    <solid android:color="@color/chip_off" />
+    <corners android:radius="12dp" />
 </shape>

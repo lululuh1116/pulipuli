@@ -4,18 +4,20 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/* 預約細節小視窗（LULU 2026-12-13 Q40A）：在小工具點一筆預約跳出來，只看不改。
-   要改、要結帳到網頁版做（「在 PuliPuli 打開」）。內容是小工具上一次更新時抓到的。 */
+/* 預約細節小視窗（LULU 2026-12-13 Q40A）：在小工具點一筆預約跳出來。內容是小工具上一次更新時抓到的。
+   「修改」直接打開修改小視窗（LULU 2026-12-13：要能改，不要進網頁版）；結帳還是在網頁版做。 */
 class BookingDetailActivity : Activity() {
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
+    private var cache: Codec.Cache? = null
+
+    override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(Look.wrap(newBase))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -26,6 +28,7 @@ class BookingDetailActivity : Activity() {
         val bk = cache?.bookings?.firstOrNull { it.brand == brandId && it.id == id }
         val brand = cache?.brands?.firstOrNull { it.id == brandId }
         // 款式細節很長時整個小視窗可以捲（審查 #1229）
+        this.cache = cache
         setContentView(android.widget.ScrollView(this).apply { addView(build(bk, brand)) })
     }
 
@@ -65,19 +68,27 @@ class BookingDetailActivity : Activity() {
             }
         }
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(16f), 0, 0) }
-        buttons.addView(text("在 PuliPuli 打開", 14f, c(R.color.app_btn_text), bold = true).apply {
-            gravity = Gravity.CENTER
-            background = bg(c(R.color.brand), 8f)
-            setOnClickListener {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Config.WEB_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                finish()
-            }
-        }, LinearLayout.LayoutParams(0, dp(42f), 1f))
+        val store = Store(this)
+        val color = brand?.let { b -> val i = cache?.brands?.indexOf(b) ?: 0; Look.brandColor(store, b, maxOf(0, i)) } ?: store.accent
+        if (bk != null && store.canWrite) {
+            buttons.addView(text("修改", 14f, Look.onColor(color), bold = true).apply {
+                gravity = Gravity.CENTER
+                background = bg(color, 21f)
+                setOnClickListener {
+                    startActivity(Intent(this@BookingDetailActivity, BookingEntryActivity::class.java)
+                        .putExtra(BookingEntryActivity.EXTRA_BRAND, bk.brand)
+                        .putExtra(BookingEntryActivity.EXTRA_EDIT_ID, bk.id)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                    finish()
+                }
+            }, LinearLayout.LayoutParams(0, dp(42f), 1f))
+        }
         buttons.addView(text("關閉", 14f, c(R.color.widget_text)).apply {
             gravity = Gravity.CENTER
-            background = bg(c(R.color.chip_off), 8f)
+            background = bg(c(R.color.chip_off), 21f)
             setOnClickListener { finish() }
-        }, LinearLayout.LayoutParams(dp(80f), dp(42f)).apply { marginStart = dp(8f) })
+        }, if (buttons.childCount > 0) LinearLayout.LayoutParams(dp(80f), dp(42f)).apply { marginStart = dp(8f) }
+           else LinearLayout.LayoutParams(0, dp(42f), 1f))
         root.addView(buttons)
         return root
     }

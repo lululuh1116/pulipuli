@@ -22,8 +22,15 @@
         <item name="android:ellipsize">end</item>
         <item name="android:visibility">gone</item>
     </style>
+    <!-- App 主畫面：淺色（深色在 values-night）。App 裡選了強制淺色／深色時，Look.wrap 會換掉系統的設定。 -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/app_page</item>
+        <item name="android:statusBarColor">@color/app_page</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <style name="PopupBase" parent="@android:style/Theme.Material.Light.Dialog.NoActionBar" />
     <!-- 新增預約、預約細節小視窗：浮在桌面上的小對話框，不蓋掉整個畫面 -->
-    <style name="PopupTheme" parent="@android:style/Theme.Material.Dialog.NoActionBar">
+    <style name="PopupTheme" parent="@style/PopupBase">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowCloseOnTouchOutside">false</item>
         <item name="android:backgroundDimAmount">0.45</item>

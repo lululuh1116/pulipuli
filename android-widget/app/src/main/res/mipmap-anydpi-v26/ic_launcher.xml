@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- App 圖示（LULU 2026-12-13 Q49A）：PuliPuli 網頁版「基本資料」上傳的店家 LOGO（雲端 b_main 的 store.logo，144px）。 -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/icon_bg" />
-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <background android:drawable="@color/icon_art_bg" />
+    <foreground android:drawable="@drawable/ic_launcher_art" />
 </adaptive-icon>

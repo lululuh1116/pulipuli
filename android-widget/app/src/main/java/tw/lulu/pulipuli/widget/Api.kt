@@ -157,13 +157,18 @@ object Api {
     fun day(context: Context, ymd: String): Result = authed(context, "GET",
         "/rest/v1/records?select=brand_id,id,payload&deleted=is.false&type=in.(booking,income)&date=eq.${enc(ymd)}&order=id&limit=$DAY_LIMIT")
 
-    /* 新增一筆預約。mutationId 同一次重送不變：雲端只會寫一次，回傳同一個結果。 */
-    fun addRecord(context: Context, brandId: String, payload: JSONObject, mutationId: String): Result {
+    /* 存一筆預約。新增：base 送 0；修改：base 送讀到時的 revision（中間被別人改過，雲端回 conflict，不會蓋掉）。
+       mutationId 同一次重送不變：雲端只會寫一次，回傳同一個結果。 */
+    fun saveRecord(context: Context, brandId: String, payload: JSONObject, mutationId: String, base: Long): Result {
         val body = JSONObject()
             .put("p_kind", "record").put("p_brand_id", brandId).put("p_id", payload.getString("id"))
-            .put("p_payload", payload).put("p_base_revision", 0).put("p_mutation_id", mutationId)
+            .put("p_payload", payload).put("p_base_revision", base).put("p_mutation_id", mutationId)
         return authed(context, "POST", "/rest/v1/rpc/apply_mutation", body.toString())
     }
+
+    /* 讀一筆紀錄的完整內容和版本（修改預約用；修改時把沒動到的欄位原樣留著）。 */
+    fun record(context: Context, brandId: String, id: String): Result = authed(context, "GET",
+        "/rest/v1/records?select=brand_id,id,payload,revision,deleted&brand_id=eq.${enc(brandId)}&id=eq.${enc(id)}&limit=1")
 
     fun parseArray(body: String): JSONArray = JSONArray(body)
 }

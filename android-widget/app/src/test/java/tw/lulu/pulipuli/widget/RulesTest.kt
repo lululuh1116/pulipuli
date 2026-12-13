@@ -72,3 +72,50 @@ class RulesTest {
         assertEquals("單色 $800 + 卸甲 $200.5", Rules.plansText(listOf(Item("單色", 800.0), Item("卸甲", 200.5))))
     }
 }
+
+/* v2（LULU 2026-12-13）：七格、選一天的列表、顏色。 */
+class WeekTest {
+    private fun bk(brand: String, date: String, time: String = "15:00", type: String = "booking") =
+        Booking(brand, "id$brand$date$time", type, date, time, "客", "", emptyList(), "", 0.0)
+    private val puli = Brand("b_main", "Pulipuli.studio", "PuliPuli", emptyList(), listOf("15:00"),
+        mapOf("2026-12-16" to DayCfg(true, null), "2026-12-17" to DayCfg(true, null)))
+    private val ouo = Brand("b_ouo", "ouo", "OUO", emptyList(), listOf("15:00"),
+        mapOf("2026-12-16" to DayCfg(true, null)))
+    private val today = LocalDate.parse("2026-12-13")
+
+    @Test fun sevenDaysFromToday() {
+        val all = listOf(bk("b_main", "2026-12-13"), bk("b_ouo", "2026-12-13", "17:00"), bk("b_ouo", "2026-12-15"),
+            bk("b_main", "2026-12-15", type = "income"), bk("b_main", "2026-12-20"), bk("b_main", "2026-12-12"))
+        val w = Rules.week(all, listOf(puli, ouo), today)
+        assertEquals(7, w.size)
+        assertEquals("2026-12-13", w[0].date.toString()); assertEquals("2026-12-19", w[6].date.toString())
+        assertEquals(listOf(1, 1), w[0].counts)
+        assertEquals(listOf(0, 1), w[2].counts)       // 收入不算預約
+        assertTrue(w[3].off)                          // 12/16 兩家都公休
+        assertFalse(w[4].off)                         // 12/17 只有一家公休
+        assertEquals(0, w.sumOf { it.total } - 3)    // 12/20、12/12 不在七格裡
+    }
+
+    @Test fun offDayWithBookingIsNotOff() {
+        val w = Rules.week(listOf(bk("b_main", "2026-12-16")), listOf(puli, ouo), today)
+        assertFalse(w[3].off)
+        assertEquals(1, w[3].total)
+    }
+
+    @Test fun listForSelectedDay() {
+        val all = listOf(bk("b_main", "2026-12-13", "19:00"), bk("b_ouo", "2026-12-15"), bk("b_main", "2026-12-15", "11:00"))
+        assertEquals(3, Rules.listFor(all, today, null).size)
+        assertEquals(listOf("11:00", "15:00"), Rules.listFor(all, today, "2026-12-15").map { it.time })
+        assertEquals(0, Rules.listFor(all, today, "2026-12-14").size)
+    }
+
+    @Test fun colors() {
+        assertEquals(Look.PINK, Look.defaultBrandColor("PuliPuli", 0))
+        assertEquals(Look.PURPLE, Look.defaultBrandColor("OUO", 1))
+        assertEquals(0xFFF28DB2.toInt(), Look.parse("#f28db2"))
+        assertEquals(0xFF123456.toInt(), Look.parse("123456"))
+        assertEquals(null, Look.parse("#12345"))
+        assertEquals(null, Look.parse("zz0000"))
+        assertEquals("#F28DB2", Look.hex(Look.PINK))
+    }
+}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 深色版的 App 主畫面和小視窗底（其他樣式在 values/styles.xml）。 -->
+<resources>
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/app_page</item>
+        <item name="android:statusBarColor">@color/app_page</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+    <style name="PopupBase" parent="@android:style/Theme.Material.Dialog.NoActionBar" />
+</resources>

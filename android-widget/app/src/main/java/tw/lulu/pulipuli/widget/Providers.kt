@@ -18,6 +18,15 @@ class BookingWidgetProvider : AppWidgetProvider() {
         WidgetRenderer.updateAll(context)   // 拉大縮小後重畫（顯示幾筆跟著高度變）
     }
 
+    /* 點七格的某一天（小工具送來的廣播）。 */
+    override fun onReceive(context: Context, intent: android.content.Intent) {
+        if (intent.action == WidgetRenderer.ACTION_SELECT_DAY) {
+            WidgetRenderer.toggleDay(context, intent.getStringExtra(WidgetRenderer.EXTRA_DAY))
+            return
+        }
+        super.onReceive(context, intent)
+    }
+
     override fun onEnabled(context: Context) {
         Scheduler.ensurePeriodic(context)
     }

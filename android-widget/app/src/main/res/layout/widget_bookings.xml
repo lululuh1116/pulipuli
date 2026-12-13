@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 預約小工具（LULU 2026-12-13 Q40A，預設 4×3）：標題列（點了開網頁版）、兩家店的「+ 預約」按鈕（點了跳出新增小視窗）、
-     今天起的預約（一筆一行，點了跳出細節小視窗）。小工具本身不能放輸入框（Android 規定），所以用跳出的小視窗。 -->
+<!-- 預約小工具 v2（LULU 2026-12-13 Q46 提案一）：
+     標題列（點了開網頁版）→ 兩家店的「+ 預約」（最上面、圓角、用那家店的顏色，前面放店家 LOGO；LULU 2026-12-13）
+     → 七格（今天起七天，每格：日期、預約數、兩家店顏色的小點；點一格下面只列那天，再點一次回到全部）→ 預約列表（前面放店家 LOGO）。
+     顏色預設用 colors.xml（跟著系統淺色／深色自動換）；App 設成強制淺色或深色時，程式改用 setTextColor／setColorFilter。 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent">
     <ImageView android:id="@+id/widget_bg_img" android:layout_width="match_parent" android:layout_height="match_parent"
@@ -9,25 +11,164 @@
         android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="7dp" android:paddingBottom="8dp">
         <LinearLayout android:id="@+id/bk_head" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:gravity="center_vertical">
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="預約"
+            <TextView android:id="@+id/bk_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="預約"
                 android:textSize="12sp" android:textStyle="bold" android:textColor="@color/widget_text" />
             <TextView android:id="@+id/bk_status" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
                 android:gravity="end" android:textSize="9sp" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" />
         </LinearLayout>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="36dp" android:layout_marginTop="6dp"
+        <LinearLayout android:id="@+id/bk_btns" android:layout_width="match_parent" android:layout_height="40dp" android:layout_marginTop="6dp"
             android:orientation="horizontal">
-            <TextView android:id="@+id/bk_btn0" style="@style/WidgetBtn" android:text="+ 預約" />
-            <TextView android:id="@+id/bk_btn1" style="@style/WidgetBtn" android:layout_marginStart="6dp" android:text="+ 預約" />
+            <FrameLayout android:id="@+id/bk_btn0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
+                <ImageView android:id="@+id/bk_btn_bg0" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:src="@drawable/btn_round" android:scaleType="fitXY" android:importantForAccessibility="no" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center">
+                    <ImageView android:id="@+id/bk_btn_logo0" android:layout_width="24dp" android:layout_height="24dp" android:layout_marginEnd="6dp"
+                        android:scaleType="fitCenter" android:importantForAccessibility="no" android:visibility="gone" />
+                    <TextView android:id="@+id/bk_btn_text0" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="13sp" android:textColor="@color/widget_text" android:singleLine="true" android:text="+ 預約" />
+                </LinearLayout>
+            </FrameLayout>
+            <FrameLayout android:id="@+id/bk_btn1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="6dp">
+                <ImageView android:id="@+id/bk_btn_bg1" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:src="@drawable/btn_round" android:scaleType="fitXY" android:importantForAccessibility="no" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center">
+                    <ImageView android:id="@+id/bk_btn_logo1" android:layout_width="24dp" android:layout_height="24dp" android:layout_marginEnd="6dp"
+                        android:scaleType="fitCenter" android:importantForAccessibility="no" android:visibility="gone" />
+                    <TextView android:id="@+id/bk_btn_text1" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="13sp" android:textColor="@color/widget_text" android:singleLine="true" android:text="+ 預約" />
+                </LinearLayout>
+            </FrameLayout>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/wk_strip" android:layout_width="match_parent" android:layout_height="46dp" android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+            <FrameLayout android:id="@+id/wk_cell0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
+                <ImageView android:id="@+id/wk_bg0" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:src="@drawable/widget_btn" android:scaleType="fitXY" android:importantForAccessibility="no" />
+                <ImageView android:id="@+id/wk_ring0" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:src="@drawable/cell_ring" android:scaleType="fitXY" android:importantForAccessibility="no" android:visibility="gone" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center">
+                    <TextView android:id="@+id/wk_day0" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="10sp" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_num0" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_numz0" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" android:visibility="gone" />
+                    <TextView android:id="@+id/wk_dot0" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="8sp" android:singleLine="true" android:text="" />
+                </LinearLayout>
+            </FrameLayout>
+            <FrameLayout android:id="@+id/wk_cell1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="3dp">
+                <ImageView android:id="@+id/wk_bg1" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:src="@drawable/widget_btn" android:scaleType="fitXY" android:importantForAccessibility="no" />
+                <ImageView android:id="@+id/wk_ring1" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:src="@drawable/cell_ring" android:scaleType="fitXY" android:importantForAccessibility="no" android:visibility="gone" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center">
+                    <TextView android:id="@+id/wk_day1" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="10sp" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_num1" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_numz1" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" android:visibility="gone" />
+                    <TextView android:id="@+id/wk_dot1" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="8sp" android:singleLine="true" android:text="" />
+                </LinearLayout>
+            </FrameLayout>
+            <FrameLayout android:id="@+id/wk_cell2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="3dp">
+                <ImageView android:id="@+id/wk_bg2" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:src="@drawable/widget_btn" android:scaleType="fitXY" android:importantForAccessibility="no" />
+                <ImageView android:id="@+id/wk_ring2" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:src="@drawable/cell_ring" android:scaleType="fitXY" android:importantForAccessibility="no" android:visibility="gone" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center">
+                    <TextView android:id="@+id/wk_day2" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="10sp" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_num2" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_numz2" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" android:visibility="gone" />
+                    <TextView android:id="@+id/wk_dot2" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="8sp" android:singleLine="true" android:text="" />
+                </LinearLayout>
+            </FrameLayout>
+            <FrameLayout android:id="@+id/wk_cell3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="3dp">
+                <ImageView android:id="@+id/wk_bg3" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:src="@drawable/widget_btn" android:scaleType="fitXY" android:importantForAccessibility="no" />
+                <ImageView android:id="@+id/wk_ring3" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:src="@drawable/cell_ring" android:scaleType="fitXY" android:importantForAccessibility="no" android:visibility="gone" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center">
+                    <TextView android:id="@+id/wk_day3" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="10sp" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_num3" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_numz3" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" android:visibility="gone" />
+                    <TextView android:id="@+id/wk_dot3" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="8sp" android:singleLine="true" android:text="" />
+                </LinearLayout>
+            </FrameLayout>
+            <FrameLayout android:id="@+id/wk_cell4" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="3dp">
+                <ImageView android:id="@+id/wk_bg4" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:src="@drawable/widget_btn" android:scaleType="fitXY" android:importantForAccessibility="no" />
+                <ImageView android:id="@+id/wk_ring4" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:src="@drawable/cell_ring" android:scaleType="fitXY" android:importantForAccessibility="no" android:visibility="gone" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center">
+                    <TextView android:id="@+id/wk_day4" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="10sp" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_num4" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_numz4" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" android:visibility="gone" />
+                    <TextView android:id="@+id/wk_dot4" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="8sp" android:singleLine="true" android:text="" />
+                </LinearLayout>
+            </FrameLayout>
+            <FrameLayout android:id="@+id/wk_cell5" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="3dp">
+                <ImageView android:id="@+id/wk_bg5" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:src="@drawable/widget_btn" android:scaleType="fitXY" android:importantForAccessibility="no" />
+                <ImageView android:id="@+id/wk_ring5" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:src="@drawable/cell_ring" android:scaleType="fitXY" android:importantForAccessibility="no" android:visibility="gone" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center">
+                    <TextView android:id="@+id/wk_day5" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="10sp" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_num5" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_numz5" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" android:visibility="gone" />
+                    <TextView android:id="@+id/wk_dot5" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="8sp" android:singleLine="true" android:text="" />
+                </LinearLayout>
+            </FrameLayout>
+            <FrameLayout android:id="@+id/wk_cell6" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="3dp">
+                <ImageView android:id="@+id/wk_bg6" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:src="@drawable/widget_btn" android:scaleType="fitXY" android:importantForAccessibility="no" />
+                <ImageView android:id="@+id/wk_ring6" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:src="@drawable/cell_ring" android:scaleType="fitXY" android:importantForAccessibility="no" android:visibility="gone" />
+                <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center">
+                    <TextView android:id="@+id/wk_day6" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="10sp" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_num6" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_text" android:singleLine="true" android:text="" />
+                    <TextView android:id="@+id/wk_numz6" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_sub" android:singleLine="true" android:text="" android:visibility="gone" />
+                    <TextView android:id="@+id/wk_dot6" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:textSize="8sp" android:singleLine="true" android:text="" />
+                </LinearLayout>
+            </FrameLayout>
         </LinearLayout>
         <TextView android:id="@+id/bk_message" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="8dp" android:textSize="13sp" android:textColor="@color/widget_warn" android:visibility="gone" android:text="" />
-        <TextView android:id="@+id/bk_row0" style="@style/BookingRow" android:layout_marginTop="4dp" />
-        <TextView android:id="@+id/bk_row1" style="@style/BookingRow" />
-        <TextView android:id="@+id/bk_row2" style="@style/BookingRow" />
-        <TextView android:id="@+id/bk_row3" style="@style/BookingRow" />
-        <TextView android:id="@+id/bk_row4" style="@style/BookingRow" />
-        <TextView android:id="@+id/bk_row5" style="@style/BookingRow" />
-        <TextView android:id="@+id/bk_more" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:textSize="10sp" android:textColor="@color/widget_sub" android:visibility="gone" android:text="" />
+        <TextView android:id="@+id/bk_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+            android:textSize="10sp" android:textColor="@color/widget_sub" android:singleLine="true" android:visibility="gone" android:text="" />
+        <!-- 預約列表：可以上下滑（LULU 2026-12-13）。最下面留空，不會被右下角的按鈕蓋住。 -->
+        <ListView android:id="@+id/bk_list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:layout_marginTop="2dp" android:divider="@null" android:dividerHeight="0dp" android:scrollbars="none"
+            android:paddingBottom="40dp" android:clipToPadding="false" android:visibility="gone" />
     </LinearLayout>
+    <!-- 右下角：打開 PuliPuli 主畫面（網頁版；LULU 2026-12-13） -->
+    <FrameLayout android:id="@+id/bk_home" android:layout_width="38dp" android:layout_height="38dp"
+        android:layout_gravity="bottom|end" android:layout_marginEnd="10dp" android:layout_marginBottom="10dp">
+        <ImageView android:id="@+id/bk_home_bg" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:src="@drawable/btn_circle" android:scaleType="fitXY" android:importantForAccessibility="no" />
+        <ImageView android:id="@+id/bk_home_icon" android:layout_width="20dp" android:layout_height="20dp" android:layout_gravity="center"
+            android:src="@drawable/ic_home" android:contentDescription="打開 PuliPuli" />
+    </FrameLayout>
 </FrameLayout>
