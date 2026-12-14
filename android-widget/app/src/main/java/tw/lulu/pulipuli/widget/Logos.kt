@@ -21,7 +21,7 @@ object Logos {
     private val memo = HashMap<String, Bitmap?>()
     private val roundMemo = HashMap<String, Bitmap?>()
     private val smallMemo = HashMap<String, Bitmap?>()
-    private const val SMALL = 56
+    private const val SMALL = 64
 
     private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
@@ -91,7 +91,7 @@ object Logos {
         return out
     }
 
-    /* 清單每一列用的小張圓形 LOGO（列表顯示很小；縮小後每次重畫傳給桌面的資料少很多，換週比較不會卡）。 */
+    /* 小工具上用的小張圓形 LOGO（按鈕、財務、清單都很小；縮小後每次重畫傳給桌面的資料少很多，換週比較不會卡）。 */
     fun small(context: Context, brandId: String): Bitmap? {
         synchronized(memo) { if (smallMemo.containsKey(brandId)) return smallMemo[brandId] }
         val r = round(context, brandId)

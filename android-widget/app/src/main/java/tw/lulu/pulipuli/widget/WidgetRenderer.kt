@@ -47,18 +47,15 @@ object WidgetRenderer {
 
     fun hasAnyWidget(context: Context): Boolean = ids(context).isNotEmpty()
 
-    /* light：在小工具上點按（換週、點日期、切分頁）時用。只送有變的部分、不重送按鈕上的 LOGO 圖，
-       桌面處理得快，上面七格才不會跟不上下面的清單（恩恩 2026-12-14 影片）。資料更新後一律整份重畫。 */
-    fun updateAll(context: Context, light: Boolean = false) {
+    /* 每次都整份重畫。LOGO 一律用小張的（Logos.small），每次傳給桌面的資料少，換週時上面七格才跟得上下面清單
+       （恩恩 2026-12-14 影片；審查 #1252：不用部分更新，避免各家桌面殘留舊畫面）。 */
+    fun updateAll(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
         val store = Store(context)
         store.resetViewIfNewDay(Fmt.today().toString())
         val cache = Codec.readCache(store.cacheJson)
         val all = ids(context)
-        for (id in all) {
-            if (light) manager.partiallyUpdateAppWidget(id, views(context, store, cache, id, light = true))
-            else manager.updateAppWidget(id, views(context, store, cache, id))
-        }
+        for (id in all) manager.updateAppWidget(id, views(context, store, cache, id))
         manager.notifyAppWidgetViewDataChanged(all, R.id.bk_list)   // 列表跟著重讀
     }
 
@@ -143,7 +140,7 @@ object WidgetRenderer {
         PendingIntent.getBroadcast(context, code, intent.setClass(context, BookingWidgetProvider::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-    private fun views(context: Context, store: Store, cache: Codec.Cache?, widgetId: Int, light: Boolean = false): RemoteViews {
+    private fun views(context: Context, store: Store, cache: Codec.Cache?, widgetId: Int): RemoteViews {
         val rv = RemoteViews(context.packageName, R.layout.widget_bookings)
         // 強制淺色／深色：自己上色；跟隨系統：用 colors.xml（系統切換時桌面會自動換）
         val forced: Look.Palette? = when (store.themeMode) {
@@ -168,11 +165,15 @@ object WidgetRenderer {
         val loggedIn = store.loggedIn
         val fetched = store.fetchedAt
         val stale = store.lastError != null && store.lastAttemptAt > fetched
-        // 平常點最上面那行：小工具設定；顯示「更新失敗」時：馬上重新更新（恩恩 2026-12-14）
-        rv.setOnClickPendingIntent(R.id.bk_head, if (fetched > 0L && stale) broadcast(context, 250, Intent(ACTION_REFRESH)) else openApp(context))
+        val retrying = stale && store.refreshRequestedAt > store.lastAttemptAt &&   // 排了、還沒有結果
+            System.currentTimeMillis() - store.refreshRequestedAt in 0 until Scheduler.REQUEST_HOLD_MS
+        // 最上面那行一樣是開小工具設定；「更新失敗」那幾個字點了是馬上重新更新（恩恩 2026-12-14；審查 #1252）
+        rv.setOnClickPendingIntent(R.id.bk_head, openApp(context))
+        if (fetched > 0L && stale) rv.setOnClickPendingIntent(R.id.bk_status, broadcast(context, 250, Intent(ACTION_REFRESH)))
         rv.setTextViewText(R.id.bk_status, when {
             fetched <= 0L -> ""
-            stale -> "更新失敗，顯示 ${Fmt.shortTime(Instant.ofEpochMilli(fetched))} 的資料・點這裡重試"
+            retrying -> "更新中…（目前是 ${Fmt.shortTime(Instant.ofEpochMilli(fetched))} 的資料）"
+            stale -> "更新失敗（${Fmt.shortTime(Instant.ofEpochMilli(fetched))} 的資料）・點這裡重試"
             else -> "更新 ${Fmt.shortTime(Instant.ofEpochMilli(fetched))}"
         })
 
@@ -242,11 +243,9 @@ object WidgetRenderer {
             // 按鈕用那家店的顏色（LULU 2026-12-13），字照底色亮度選黑或白
             val bc = colorOf[b.id] ?: store.accent
             rv.setInt(BTN_BG[i], "setColorFilter", bc)
-            if (!light) {   // 點按時不重送 LOGO 圖（桌面留著上一次整份畫的）
-                val logo = Logos.round(context, b.id)
-                rv.setViewVisibility(BTN_LOGO[i], if (logo != null) View.VISIBLE else View.GONE)
-                if (logo != null) rv.setImageViewBitmap(BTN_LOGO[i], logo)
-            }
+            val logo = Logos.small(context, b.id)
+            rv.setViewVisibility(BTN_LOGO[i], if (logo != null) View.VISIBLE else View.GONE)
+            if (logo != null) rv.setImageViewBitmap(BTN_LOGO[i], logo)
             rv.setTextViewText(BTN_TEXT[i], "+ ${b.short} 預約")   // 有 LOGO 也寫店名（LULU 2026-12-13）
             rv.setTextColor(BTN_TEXT[i], Look.onColor(bc))
             val intent = Intent(context, BookingEntryActivity::class.java)
@@ -325,7 +324,7 @@ object WidgetRenderer {
             val b = brands.getOrNull(i)
             if (b == null) { rv.setViewVisibility(rowId, View.GONE); return@forEachIndexed }
             rv.setViewVisibility(rowId, View.VISIBLE)
-            val logo = Logos.round(context, b.id)
+            val logo = Logos.small(context, b.id)
             if (logo != null) { rv.setInt(FIN_LOGO[i], "setColorFilter", 0); rv.setImageViewBitmap(FIN_LOGO[i], logo) }
             else { rv.setImageViewResource(FIN_LOGO[i], R.drawable.dot); rv.setInt(FIN_LOGO[i], "setColorFilter", colorOf[b.id] ?: Look.PINK) }
             rv.setTextViewText(FIN_NAME[i], b.short)
@@ -372,7 +371,7 @@ object WidgetRenderer {
         val d = Fmt.parseDate(ymd)?.takeIf { !it.isBefore(start) && !it.isAfter(start.plusDays(6)) }?.toString()
         store.selectedDay = if (d == null || d == store.selectedDay) null else d
         store.widgetTab = Store.TAB_BOOKING   // 在財務頁點某一天：回到預約，才看得到那天（審查 #1246）
-        updateAll(context, light = true)
+        updateAll(context)
     }
 
     /* ‹ › 換週、預約／財務、財務換月、扣抽成。改完先用手上的資料畫，需要的資料再到背景讀。 */
@@ -380,23 +379,23 @@ object WidgetRenderer {
         val store = Store(context)
         store.weekOffset = store.weekOffset + step.coerceIn(-1, 1)
         store.selectedDay = null
-        updateAll(context, light = true)
+        updateAll(context)
     }
 
     fun setTab(context: Context, tab: String?) {
         Store(context).widgetTab = if (tab == Store.TAB_FINANCE) Store.TAB_FINANCE else Store.TAB_BOOKING
-        updateAll(context, light = true)
+        updateAll(context)
     }
 
     fun changeMonth(context: Context, step: Int) {
         val store = Store(context)
         store.financeMonthOffset = store.financeMonthOffset + step.coerceIn(-1, 1)
-        updateAll(context, light = true)
+        updateAll(context)
     }
 
     fun toggleCommission(context: Context) {
         val store = Store(context)
         store.commissionOn = !store.commissionOn
-        updateAll(context, light = true)
+        updateAll(context)
     }
 }

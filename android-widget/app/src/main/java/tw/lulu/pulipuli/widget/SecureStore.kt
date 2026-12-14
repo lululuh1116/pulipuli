@@ -71,6 +71,10 @@ class Store(context: Context) {
     val fetchedAt: Long get() = prefs.getLong(K_FETCHED_AT, 0L)
     val lastError: String? get() = prefs.getString(K_LAST_ERROR, null)
     val lastAttemptAt: Long get() = prefs.getLong(K_LAST_ATTEMPT_AT, 0L)
+    /* 「有人在用就更新」最近一次排更新的時間（避免連點、外部亂送廣播把跑到一半的更新砍掉重來；審查 #1252） */
+    var refreshRequestedAt: Long
+        get() = prefs.getLong("refresh_req_at", 0L)
+        set(v) { prefs.edit().putLong("refresh_req_at", v).apply() }
     /* 小工具背景透明度 0～100（0＝不透明）。登出不清掉。 */
     val bgTransparency: Int get() = prefs.getInt(K_BG_TRANSPARENCY, DEFAULT_BG_TRANSPARENCY).coerceIn(0, 100)
 

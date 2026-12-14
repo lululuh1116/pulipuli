@@ -28,7 +28,7 @@ class BookingWidgetProvider : AppWidgetProvider() {
             WidgetRenderer.ACTION_MONTH -> WidgetRenderer.changeMonth(context, step)
             WidgetRenderer.ACTION_COMMISSION -> WidgetRenderer.toggleCommission(context)
             WidgetRenderer.ACTION_RETRY -> { Scheduler.extraSoon(context, force = true); Scheduler.refreshIfStale(context); return }
-            WidgetRenderer.ACTION_REFRESH -> { Scheduler.refreshSoon(context, force = true); return }
+            WidgetRenderer.ACTION_REFRESH -> { if (Scheduler.refreshFromTap(context)) WidgetRenderer.updateAll(context); return }   // 先顯示「更新中…」
             else -> { super.onReceive(context, intent); return }
         }
         // 換到過去的週、打開財務頁：需要的資料排到背景讀（只在真的需要時；審查 #1246 不在這裡開執行緒）
