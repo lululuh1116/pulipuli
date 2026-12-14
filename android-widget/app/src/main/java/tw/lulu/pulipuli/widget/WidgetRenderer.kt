@@ -115,6 +115,16 @@ object WidgetRenderer {
         }
         if (offset == 0) return ListState(if (up.isEmpty()) "今天起還沒有預約" else "今天起的預約", up)
         val s = start.toString(); val e = end.toString()
+        // 之後的週：從那週起往後全部列出來，跟「今天起的預約」一樣，不會一換週就變少（恩恩 2026-12-14，LULU Q63A）
+        if (!start.isBefore(today)) {
+            val from = "${start.monthValue}/${start.dayOfMonth}"
+            val items = up.filter { it.date >= s }
+            return ListState(when {
+                beyond -> "$from 起的預約可能沒列全，請看網頁版"
+                items.isEmpty() -> "$from 起還沒有預約"
+                else -> "$from 起的預約"
+            }, items)
+        }
         val pastItems = (past ?: emptyList()).filter { it.date in s..e && (it.type == "booking" || it.type == "income") }
             .sortedWith(compareBy({ it.date }, { Rules.toMin(it.time) ?: 24 * 60 }, { it.name }))
         val items = pastItems + up.filter { it.date in s..e }
