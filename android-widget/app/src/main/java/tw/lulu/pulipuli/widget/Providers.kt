@@ -27,11 +27,14 @@ class BookingWidgetProvider : AppWidgetProvider() {
             WidgetRenderer.ACTION_TAB -> WidgetRenderer.setTab(context, intent.getStringExtra(WidgetRenderer.EXTRA_TAB))
             WidgetRenderer.ACTION_MONTH -> WidgetRenderer.changeMonth(context, step)
             WidgetRenderer.ACTION_COMMISSION -> WidgetRenderer.toggleCommission(context)
-            WidgetRenderer.ACTION_RETRY -> { Scheduler.extraSoon(context, force = true); return }
+            WidgetRenderer.ACTION_RETRY -> { Scheduler.extraSoon(context, force = true); Scheduler.refreshIfStale(context); return }
+            WidgetRenderer.ACTION_REFRESH -> { if (Scheduler.refreshFromTap(context)) WidgetRenderer.updateAll(context); return }   // 先顯示「更新中…」
             else -> { super.onReceive(context, intent); return }
         }
         // 換到過去的週、打開財務頁：需要的資料排到背景讀（只在真的需要時；審查 #1246 不在這裡開執行緒）
         if (Extra.needs(context)) Scheduler.extraSoon(context)
+        // 有些手機（例：realme）放著不動時不讓背景上網；有人在點小工具時一定放行，資料舊了就順便更新（恩恩 2026-12-14）
+        Scheduler.refreshIfStale(context)
     }
 
     override fun onEnabled(context: Context) {

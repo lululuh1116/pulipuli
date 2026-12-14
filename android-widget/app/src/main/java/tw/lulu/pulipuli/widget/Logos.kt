@@ -20,6 +20,8 @@ object Logos {
     private const val BAD = "bad:"
     private val memo = HashMap<String, Bitmap?>()
     private val roundMemo = HashMap<String, Bitmap?>()
+    private val smallMemo = HashMap<String, Bitmap?>()
+    private const val SMALL = 64
 
     private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
@@ -32,7 +34,7 @@ object Logos {
         if (dataUrl.isNullOrBlank()) {
             if (f.exists()) f.delete()
             store.saveLogoHash(brandId, null)
-            synchronized(memo) { memo.remove(brandId); roundMemo.remove(brandId) }
+            synchronized(memo) { memo.remove(brandId); roundMemo.remove(brandId); smallMemo.remove(brandId) }
             return
         }
         val hash = sha(dataUrl)
@@ -44,7 +46,7 @@ object Logos {
         val ok = try { tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } } catch (e: Exception) { false }
         if (!ok || !(tmp.renameTo(f) || (f.delete() && tmp.renameTo(f)))) { tmp.delete(); return }
         store.saveLogoHash(brandId, hash)
-        synchronized(memo) { memo[brandId] = bmp; roundMemo.remove(brandId) }
+        synchronized(memo) { memo[brandId] = bmp; roundMemo.remove(brandId); smallMemo.remove(brandId) }
     }
 
     private fun decode(dataUrl: String): Bitmap? {
@@ -89,9 +91,18 @@ object Logos {
         return out
     }
 
+    /* 小工具上用的小張圓形 LOGO（按鈕、財務、清單都很小；縮小後每次重畫傳給桌面的資料少很多，換週比較不會卡）。 */
+    fun small(context: Context, brandId: String): Bitmap? {
+        synchronized(memo) { if (smallMemo.containsKey(brandId)) return smallMemo[brandId] }
+        val r = round(context, brandId)
+        val out = r?.let { if (it.width <= SMALL) it else Bitmap.createScaledBitmap(it, SMALL, SMALL, true) }
+        synchronized(memo) { smallMemo[brandId] = out }
+        return out
+    }
+
     /* 登出時清掉（換帳號不留前一個帳號的 LOGO）。 */
     fun clearAll(context: Context, store: Store) {
-        synchronized(memo) { memo.clear(); roundMemo.clear() }
+        synchronized(memo) { memo.clear(); roundMemo.clear(); smallMemo.clear() }
         File(context.filesDir, "logos").listFiles()?.forEach { it.delete() }
         store.clearLogoHashes()
     }

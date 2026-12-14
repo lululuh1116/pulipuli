@@ -23,6 +23,7 @@ object WidgetRenderer {
     const val ACTION_MONTH = "tw.lulu.pulipuli.widget.MONTH"        // 財務頁換月（EXTRA_STEP ±1）
     const val ACTION_COMMISSION = "tw.lulu.pulipuli.widget.COMMISSION"   // 扣抽成開關
     const val ACTION_RETRY = "tw.lulu.pulipuli.widget.RETRY"        // 讀不到時點一下重試
+    const val ACTION_REFRESH = "tw.lulu.pulipuli.widget.REFRESH"    // 「更新失敗」點一下馬上重新更新
     const val EXTRA_DAY = "day"
     const val EXTRA_STEP = "step"
     const val EXTRA_TAB = "tab"
@@ -46,6 +47,8 @@ object WidgetRenderer {
 
     fun hasAnyWidget(context: Context): Boolean = ids(context).isNotEmpty()
 
+    /* 每次都整份重畫。LOGO 一律用小張的（Logos.small），每次傳給桌面的資料少，換週時上面七格才跟得上下面清單
+       （恩恩 2026-12-14 影片；審查 #1252：不用部分更新，避免各家桌面殘留舊畫面）。 */
     fun updateAll(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
         val store = Store(context)
@@ -109,6 +112,16 @@ object WidgetRenderer {
         }
         if (offset == 0) return ListState(if (up.isEmpty()) "今天起還沒有預約" else "今天起的預約", up)
         val s = start.toString(); val e = end.toString()
+        // 之後的週：從那週起往後全部列出來，跟「今天起的預約」一樣，不會一換週就變少（恩恩 2026-12-14，LULU Q63A）
+        if (!start.isBefore(today)) {
+            val from = "${start.monthValue}/${start.dayOfMonth}"
+            val items = up.filter { it.date >= s }
+            return ListState(when {
+                beyond -> "$from 起的預約可能沒列全，請看網頁版"
+                items.isEmpty() -> "$from 起還沒有預約"
+                else -> "$from 起的預約"
+            }, items)
+        }
         val pastItems = (past ?: emptyList()).filter { it.date in s..e && (it.type == "booking" || it.type == "income") }
             .sortedWith(compareBy({ it.date }, { Rules.toMin(it.time) ?: 24 * 60 }, { it.name }))
         val items = pastItems + up.filter { it.date in s..e }
@@ -150,11 +163,17 @@ object WidgetRenderer {
         rv.setOnClickPendingIntent(R.id.bk_home, web(context))
 
         val loggedIn = store.loggedIn
-        rv.setOnClickPendingIntent(R.id.bk_head, openApp(context))   // 點「預約」標題：小工具設定
         val fetched = store.fetchedAt
+        val stale = store.lastError != null && store.lastAttemptAt > fetched
+        val retrying = stale && store.refreshRequestedAt > store.lastAttemptAt &&   // 排了、還沒有結果
+            System.currentTimeMillis() - store.refreshRequestedAt in 0 until Scheduler.REQUEST_HOLD_MS
+        // 最上面那行一樣是開小工具設定；「更新失敗」那幾個字點了是馬上重新更新（恩恩 2026-12-14；審查 #1252）
+        rv.setOnClickPendingIntent(R.id.bk_head, openApp(context))
+        if (fetched > 0L && stale) rv.setOnClickPendingIntent(R.id.bk_status, broadcast(context, 250, Intent(ACTION_REFRESH)))
         rv.setTextViewText(R.id.bk_status, when {
             fetched <= 0L -> ""
-            store.lastError != null && store.lastAttemptAt > fetched -> "更新失敗，顯示 ${Fmt.shortTime(Instant.ofEpochMilli(fetched))} 的資料"
+            retrying -> "更新中…（目前是 ${Fmt.shortTime(Instant.ofEpochMilli(fetched))} 的資料）"
+            stale -> "更新失敗（${Fmt.shortTime(Instant.ofEpochMilli(fetched))} 的資料）・點這裡重試"
             else -> "更新 ${Fmt.shortTime(Instant.ofEpochMilli(fetched))}"
         })
 
@@ -224,7 +243,7 @@ object WidgetRenderer {
             // 按鈕用那家店的顏色（LULU 2026-12-13），字照底色亮度選黑或白
             val bc = colorOf[b.id] ?: store.accent
             rv.setInt(BTN_BG[i], "setColorFilter", bc)
-            val logo = Logos.round(context, b.id)
+            val logo = Logos.small(context, b.id)
             rv.setViewVisibility(BTN_LOGO[i], if (logo != null) View.VISIBLE else View.GONE)
             if (logo != null) rv.setImageViewBitmap(BTN_LOGO[i], logo)
             rv.setTextViewText(BTN_TEXT[i], "+ ${b.short} 預約")   // 有 LOGO 也寫店名（LULU 2026-12-13）
@@ -305,7 +324,7 @@ object WidgetRenderer {
             val b = brands.getOrNull(i)
             if (b == null) { rv.setViewVisibility(rowId, View.GONE); return@forEachIndexed }
             rv.setViewVisibility(rowId, View.VISIBLE)
-            val logo = Logos.round(context, b.id)
+            val logo = Logos.small(context, b.id)
             if (logo != null) { rv.setInt(FIN_LOGO[i], "setColorFilter", 0); rv.setImageViewBitmap(FIN_LOGO[i], logo) }
             else { rv.setImageViewResource(FIN_LOGO[i], R.drawable.dot); rv.setInt(FIN_LOGO[i], "setColorFilter", colorOf[b.id] ?: Look.PINK) }
             rv.setTextViewText(FIN_NAME[i], b.short)
