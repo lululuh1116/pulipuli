@@ -42,6 +42,22 @@ object Scheduler {
         )
     }
 
+    /* 有人在用（點小工具、打開 App）時：資料超過 15 分鐘沒更新就馬上更新一次。
+       有些手機放著不動時會擋背景上網（恩恩的 realme：13:23 之後背景更新都沒連到雲端，她點小工具那一下就連得上）。
+       剛試過 1 分鐘內不再試，連點也只排一個。 */
+    private const val STALE_MS = 15 * 60_000L
+    private const val RETRY_GAP_MS = 60_000L
+    fun refreshIfStale(context: Context) {
+        val store = Store(context)
+        if (!store.loggedIn) return
+        val now = System.currentTimeMillis()
+        if (now - store.fetchedAt < STALE_MS) return
+        if (now - store.lastAttemptAt < RETRY_GAP_MS) return
+        // 已經排了、或正在跑：不要重排（重排會把跑到一半的那次停掉）
+        if (scheduler(context)?.getPendingJob(ONCE_ID) != null) return
+        refreshSoon(context, force = true)
+    }
+
     /* 小工具換到過去的週、打開財務頁：到背景讀那些資料（排成一個工作，連點幾下也只跑一個；審查 #1246）。 */
     fun extraSoon(context: Context, force: Boolean = false) {
         val js = scheduler(context) ?: return

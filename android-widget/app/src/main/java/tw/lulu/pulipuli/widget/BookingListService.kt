@@ -49,7 +49,7 @@ class BookingListService : RemoteViewsService() {
         override fun getViewAt(position: Int): RemoteViews {
             val rv = RemoteViews(context.packageName, R.layout.widget_row)
             val row = rows.getOrNull(position) ?: return rv
-            val logo = Logos.round(context, row.bk.brand)
+            val logo = Logos.small(context, row.bk.brand)
             if (logo != null) {
                 rv.setInt(R.id.row_logo, "setColorFilter", 0)   // 格子會重複用：清掉上一列的染色（審查 #1245）
                 rv.setImageViewBitmap(R.id.row_logo, logo)

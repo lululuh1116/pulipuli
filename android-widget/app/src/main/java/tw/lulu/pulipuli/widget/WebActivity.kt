@@ -99,6 +99,12 @@ class WebActivity : Activity() {
         web.evaluateJavascript("window.openSettings && openSettings('widget')", null)
     }
 
+    /* 打開 App 時：小工具的資料舊了就順便更新（有些手機放著不動時不讓背景上網；恩恩 2026-12-14） */
+    override fun onResume() {
+        super.onResume()
+        Scheduler.refreshIfStale(applicationContext)
+    }
+
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); web.saveState(outState) }
 
     @Deprecated("Deprecated in Java")
