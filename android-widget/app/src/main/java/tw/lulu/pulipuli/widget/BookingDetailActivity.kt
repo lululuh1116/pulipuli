@@ -1,6 +1,7 @@
 package tw.lulu.pulipuli.widget
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -9,14 +10,28 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
 
 /* 預約細節小視窗（LULU 2026-12-13 Q40A）：在小工具點一筆預約跳出來。內容是小工具上一次更新時抓到的。
-   「修改」直接打開修改小視窗（LULU 2026-12-13：要能改，不要進網頁版）；結帳還是在網頁版做。 */
+   「修改」直接打開修改小視窗（LULU 2026-12-13：要能改，不要進網頁版）；結帳還是在網頁版做。
+   「刪除」（恩恩 2026-12-15，LULU Q65A）：先跳確認；跟網頁版垃圾桶一樣只是標記「已刪除」，雲端資料還在，救得回來。
+   讀最新版本再送（中間被別人改過就不刪）；同一次重送用同一個編號，雲端只會處理一次。 */
 class BookingDetailActivity : Activity() {
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
     private var cache: Codec.Cache? = null
     private var past = false
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private var msg: TextView? = null
+    private var buttonsRow: LinearLayout? = null
+    private var delBtn: TextView? = null
+    private var deleting = false
+    private var delPending: Pair<String, JSONObject>? = null   // 結果不明時留著：同一個編號、同一份內容再送一次
+    private var delBase = 0L
+    private var delBrand = ""
 
     override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(Look.wrap(newBase))
 
@@ -73,7 +88,10 @@ class BookingDetailActivity : Activity() {
                 root.addView(row)
             }
         }
+        msg = text("", 13f, c(R.color.widget_sub)).apply { visibility = android.view.View.GONE; setPadding(0, dp(12f), 0, 0) }
+        root.addView(msg)
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(16f), 0, 0) }
+        buttonsRow = buttons
         val store = Store(this)
         val color = brand?.let { b -> val i = cache?.brands?.indexOf(b) ?: 0; Look.brandColor(store, b, maxOf(0, i)) } ?: store.accent
         if (bk != null && store.canWrite && !past) {
@@ -88,6 +106,12 @@ class BookingDetailActivity : Activity() {
                     finish()
                 }
             }, LinearLayout.LayoutParams(0, dp(42f), 1f))
+            delBtn = text("刪除", 14f, DEL_RED, bold = true).apply {
+                gravity = Gravity.CENTER
+                background = bg(c(R.color.chip_off), 21f)
+                setOnClickListener { if (!deleting) { if (delPending != null) sendDelete() else confirmDelete(bk, brand) } }
+            }
+            buttons.addView(delBtn, LinearLayout.LayoutParams(dp(72f), dp(42f)).apply { marginStart = dp(8f) })
         }
         buttons.addView(text("關閉", 14f, c(R.color.widget_text)).apply {
             gravity = Gravity.CENTER
@@ -99,7 +123,104 @@ class BookingDetailActivity : Activity() {
         return root
     }
 
+    /* ---------- 刪除 ---------- */
+
+    private fun say(s: String?) {
+        msg?.apply { text = s ?: ""; visibility = if (s.isNullOrEmpty()) android.view.View.GONE else android.view.View.VISIBLE }
+    }
+
+    private fun busy(on: Boolean) {
+        deleting = on
+        buttonsRow?.let { row -> for (i in 0 until row.childCount) row.getChildAt(i).apply { isEnabled = !on; alpha = if (on) 0.5f else 1f } }
+    }
+
+    private fun label(bk: Booking, brand: Brand?): String {
+        val md = Fmt.parseDate(bk.date)?.let { Fmt.md(it) } ?: bk.date
+        return "$md${if (bk.time.isNotEmpty()) " " + bk.time else ""}　${bk.name.ifBlank { "客人" }}"
+    }
+
+    private fun confirmDelete(bk: Booking, brand: Brand?) {
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("刪除這筆預約？")
+            .setMessage(label(bk, brand) + "\n刪除後，小工具和網頁都不會再顯示這筆。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("刪除") { _, _ -> startDelete(bk, brand) }
+            .create()
+        dlg.setOnShowListener { dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(DEL_RED) }
+        dlg.show()
+    }
+
+    /* 先讀雲端最新的那筆（拿完整內容和版本），再把它標成已刪除送出去。 */
+    private fun startDelete(bk: Booking, brand: Brand?) {
+        busy(true); say("刪除中…")
+        Thread {
+            val r = Api.record(applicationContext, bk.brand, bk.id)
+            main.post {
+                if (isFinishing) return@post
+                if (r !is Api.Result.Ok) {
+                    busy(false)
+                    say(when (r) {
+                        is Api.Result.LoginNeeded -> "沒刪：登入失效，請打開 App 重新登入。"
+                        is Api.Result.Forbidden -> "沒刪：這個帳號不能改預約。"
+                        else -> "沒刪：讀不到這筆預約的最新內容，請稍後再按一次「刪除」。"
+                    })
+                    return@post
+                }
+                val row = try { JSONArray(r.body).optJSONObject(0) } catch (e: Exception) { null }
+                val payload = row?.optJSONObject("payload")
+                val rev = row?.optLong("revision", 0L) ?: 0L
+                when {
+                    row == null || payload == null || row.optBoolean("deleted", false) || payload.optBoolean("deleted", false) -> {
+                        busy(false); say("這筆預約已經不在了（可能已經刪掉、結帳或改期）。")
+                        Thread { Refresher.refresh(applicationContext) }.start()
+                    }
+                    payload.optString("type") != "booking" || rev <= 0L -> { busy(false); say("沒刪：這筆已經不是待結帳的預約了，請關掉重新打開。") }
+                    else -> {
+                        // 跟網頁版垃圾桶一樣：內容原樣留著，只加上已刪除和時間
+                        payload.put("deleted", true).put("updatedAt", System.currentTimeMillis())
+                        delPending = UUID.randomUUID().toString() to payload
+                        delBase = rev; delBrand = bk.brand
+                        sendDelete(label(bk, brand), brand?.short ?: "")
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private var delLabel = ""
+    private var delShop = ""
+    private fun sendDelete(lb: String = delLabel, shop: String = delShop) {
+        val p = delPending ?: return
+        delLabel = lb; delShop = shop
+        busy(true); say("刪除中…")
+        Thread {
+            val r = Api.saveRecord(applicationContext, delBrand, p.second, p.first, delBase)
+            main.post {
+                val status = if (r is Api.Result.Ok) (try { JSONObject(r.body).optString("status") } catch (e: Exception) { "" }) else ""
+                if (status == "ok") {
+                    delPending = null
+                    val app = applicationContext
+                    Toast.makeText(app, "已刪除預約：$delLabel（$delShop）", Toast.LENGTH_LONG).show()
+                    Thread { Refresher.refresh(app) }.start()   // 小工具馬上更新
+                    if (!isFinishing) finish()
+                    return@post
+                }
+                if (isFinishing) return@post
+                busy(false)
+                when {
+                    r is Api.Result.Ok && status == "conflict" -> { delPending = null; say("沒刪：這筆預約剛剛在別的地方被改過。請關掉重新打開再刪。") }
+                    r is Api.Result.Ok -> { delBtn?.text = "再試一次"; say("雲端回的資料看不懂，不確定有沒有刪掉。按「再試一次」不會重複刪。") }
+                    r is Api.Result.LoginNeeded -> { delPending = null; say("沒刪：登入失效，請打開 App 重新登入。") }
+                    r is Api.Result.Forbidden -> { delPending = null; say("沒刪：這個帳號不能改預約。") }
+                    r is Api.Result.Failed && r.unknown -> { delBtn?.text = "再試一次"; say("不確定有沒有刪掉（${r.message}）。按「再試一次」不會重複刪。") }
+                    r is Api.Result.Failed -> { delPending = null; say("沒刪：${r.message}。可以再按一次「刪除」。") }
+                }
+            }
+        }.start()
+    }
+
     companion object {
+        private val DEL_RED = 0xFFF08A7E.toInt()
         const val EXTRA_BRAND = "brand_id"
         const val EXTRA_ID = "record_id"
     }
