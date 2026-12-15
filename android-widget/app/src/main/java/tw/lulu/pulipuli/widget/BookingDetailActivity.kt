@@ -32,6 +32,7 @@ class BookingDetailActivity : Activity() {
     private var delPending: Pair<String, JSONObject>? = null   // 結果不明時留著：同一個編號、同一份內容再送一次
     private var delBase = 0L
     private var delBrand = ""
+    private var confirmDlg: AlertDialog? = null
 
     override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(Look.wrap(newBase))
 
@@ -109,9 +110,10 @@ class BookingDetailActivity : Activity() {
             delBtn = text("刪除", 14f, DEL_RED, bold = true).apply {
                 gravity = Gravity.CENTER
                 background = bg(c(R.color.chip_off), 21f)
+                minWidth = dp(72f); setPadding(dp(14f), 0, dp(14f), 0); maxLines = 1
                 setOnClickListener { if (!deleting) { if (delPending != null) sendDelete() else confirmDelete(bk, brand) } }
             }
-            buttons.addView(delBtn, LinearLayout.LayoutParams(dp(72f), dp(42f)).apply { marginStart = dp(8f) })
+            buttons.addView(delBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42f)).apply { marginStart = dp(8f) })
         }
         buttons.addView(text("關閉", 14f, c(R.color.widget_text)).apply {
             gravity = Gravity.CENTER
@@ -136,10 +138,14 @@ class BookingDetailActivity : Activity() {
 
     private fun label(bk: Booking, brand: Brand?): String {
         val md = Fmt.parseDate(bk.date)?.let { Fmt.md(it) } ?: bk.date
-        return "$md${if (bk.time.isNotEmpty()) " " + bk.time else ""}　${bk.name.ifBlank { "客人" }}"
+        val shop = brand?.short?.takeIf { it.isNotBlank() }?.let { "$it　" } ?: ""
+        return "$shop$md${if (bk.time.isNotEmpty()) " " + bk.time else ""}　${bk.name.ifBlank { "客人" }}"
     }
 
+    private fun gone() = isFinishing || isDestroyed
+
     private fun confirmDelete(bk: Booking, brand: Brand?) {
+        if (gone() || deleting || confirmDlg?.isShowing == true) return   // 連點不會疊兩個確認視窗（審查 #1269）
         val dlg = AlertDialog.Builder(this)
             .setTitle("刪除這筆預約？")
             .setMessage(label(bk, brand) + "\n刪除後，小工具和網頁都不會再顯示這筆。")
@@ -147,16 +153,19 @@ class BookingDetailActivity : Activity() {
             .setPositiveButton("刪除") { _, _ -> startDelete(bk, brand) }
             .create()
         dlg.setOnShowListener { dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(DEL_RED) }
+        confirmDlg = dlg
         dlg.show()
     }
 
     /* 先讀雲端最新的那筆（拿完整內容和版本），再把它標成已刪除送出去。 */
     private fun startDelete(bk: Booking, brand: Brand?) {
+        if (deleting || gone()) return
         busy(true); say("刪除中…")
+        val app = applicationContext
         Thread {
-            val r = Api.record(applicationContext, bk.brand, bk.id)
+            val r = try { Api.record(app, bk.brand, bk.id) } catch (e: Exception) { Api.Result.Failed("讀取失敗") }
             main.post {
-                if (isFinishing) return@post
+                if (gone()) return@post
                 if (r !is Api.Result.Ok) {
                     busy(false)
                     say(when (r) {
@@ -169,12 +178,18 @@ class BookingDetailActivity : Activity() {
                 val row = try { JSONArray(r.body).optJSONObject(0) } catch (e: Exception) { null }
                 val payload = row?.optJSONObject("payload")
                 val rev = row?.optLong("revision", 0L) ?: 0L
+                val now = Fmt.today().toString()
+                // 雲端最新的跟小卡上看到的不一樣（別人改了日期、時間或客人）：先不刪，請她重新確認（審查 #1269）
+                val fresh = try { row?.let { Codec.recordsOf(JSONArray().put(it).toString()).firstOrNull() } } catch (e: Exception) { null }
+                val changed = fresh != null && (fresh.date != bk.date || fresh.time != bk.time || fresh.name != bk.name)
                 when {
-                    row == null || payload == null || row.optBoolean("deleted", false) || payload.optBoolean("deleted", false) -> {
-                        busy(false); say("這筆預約已經不在了（可能已經刪掉、結帳或改期）。")
-                        Thread { Refresher.refresh(applicationContext) }.start()
-                    }
-                    payload.optString("type") != "booking" || rev <= 0L -> { busy(false); say("沒刪：這筆已經不是待結帳的預約了，請關掉重新打開。") }
+                    row == null || payload == null || row.optBoolean("deleted", false) || payload.optBoolean("deleted", false) ->
+                        stop("這筆預約已經不在了（可能已經刪掉、結帳或改期）。")
+                    row.optString("id") != bk.id || row.optString("brand_id") != bk.brand -> stop("沒刪：讀到的不是這一筆，請關掉重新打開。")
+                    payload.optString("type") != "booking" -> stop("沒刪：這筆已經結帳了，不是待結帳的預約。")   // 網頁版結帳是把同一筆改成收入
+                    rev <= 0L -> { busy(false); say("沒刪：讀不到這筆預約的版本，請稍後再按一次「刪除」。") }
+                    changed -> stop("沒刪：這筆預約剛剛被改過（現在是 ${fresh?.let { label(it, null) } ?: ""}）。請關掉重新打開確認後再刪。")
+                    payload.optString("date") < now -> stop("沒刪：這筆預約的日期已經過了，請到網頁版處理。")
                     else -> {
                         // 跟網頁版垃圾桶一樣：內容原樣留著，只加上已刪除和時間
                         payload.put("deleted", true).put("updatedAt", System.currentTimeMillis())
@@ -187,40 +202,59 @@ class BookingDetailActivity : Activity() {
         }.start()
     }
 
+    /* 這筆已經不能刪了：修改和刪除都關掉，只留「關閉」，小工具順便更新 */
+    private fun stop(s: String) {
+        busy(false)
+        delPending = null
+        buttonsRow?.let { row -> for (i in 0 until row.childCount - 1) row.getChildAt(i).apply { isEnabled = false; alpha = 0.4f } }
+        say(s)
+        val app = applicationContext
+        Thread { try { Refresher.refresh(app) } catch (e: Exception) { } }.start()
+    }
+
+    private fun resetDel() { delPending = null; delBtn?.text = "刪除" }
+
     private var delLabel = ""
     private var delShop = ""
     private fun sendDelete(lb: String = delLabel, shop: String = delShop) {
         val p = delPending ?: return
+        if (gone()) return
         delLabel = lb; delShop = shop
         busy(true); say("刪除中…")
+        val app = applicationContext
+        val brandId = delBrand; val base = delBase
         Thread {
-            val r = Api.saveRecord(applicationContext, delBrand, p.second, p.first, delBase)
+            val r = try { Api.saveRecord(app, brandId, p.second, p.first, base) } catch (e: Exception) { Api.Result.Failed("送出失敗", unknown = true) }
             main.post {
                 val status = if (r is Api.Result.Ok) (try { JSONObject(r.body).optString("status") } catch (e: Exception) { "" }) else ""
                 if (status == "ok") {
                     delPending = null
-                    val app = applicationContext
-                    Toast.makeText(app, "已刪除預約：$delLabel（$delShop）", Toast.LENGTH_LONG).show()
-                    Thread { Refresher.refresh(app) }.start()   // 小工具馬上更新
-                    if (!isFinishing) finish()
+                    Toast.makeText(app, "已刪除預約：$delLabel", Toast.LENGTH_LONG).show()
+                    Thread { try { Refresher.refresh(app) } catch (e: Exception) { } }.start()   // 小工具馬上更新
+                    if (!gone()) finish()
                     return@post
                 }
-                if (isFinishing) return@post
+                if (gone()) return@post
                 busy(false)
                 when {
-                    r is Api.Result.Ok && status == "conflict" -> { delPending = null; say("沒刪：這筆預約剛剛在別的地方被改過。請關掉重新打開再刪。") }
+                    r is Api.Result.Ok && status == "conflict" -> stop("沒刪：這筆預約剛剛在別的地方被改過。請關掉重新打開再刪。")
                     r is Api.Result.Ok -> { delBtn?.text = "再試一次"; say("雲端回的資料看不懂，不確定有沒有刪掉。按「再試一次」不會重複刪。") }
-                    r is Api.Result.LoginNeeded -> { delPending = null; say("沒刪：登入失效，請打開 App 重新登入。") }
-                    r is Api.Result.Forbidden -> { delPending = null; say("沒刪：這個帳號不能改預約。") }
+                    r is Api.Result.LoginNeeded -> { resetDel(); say("沒刪：登入失效，請打開 App 重新登入。") }
+                    r is Api.Result.Forbidden -> { resetDel(); say("沒刪：這個帳號不能改預約。") }
                     r is Api.Result.Failed && r.unknown -> { delBtn?.text = "再試一次"; say("不確定有沒有刪掉（${r.message}）。按「再試一次」不會重複刪。") }
-                    r is Api.Result.Failed -> { delPending = null; say("沒刪：${r.message}。可以再按一次「刪除」。") }
+                    r is Api.Result.Failed -> { resetDel(); say("沒刪：${r.message}。可以再按一次「刪除」。") }
                 }
             }
         }.start()
     }
 
+    override fun onDestroy() {
+        confirmDlg?.dismiss(); confirmDlg = null
+        super.onDestroy()
+    }
+
     companion object {
-        private val DEL_RED = 0xFFF08A7E.toInt()
+        private val DEL_RED = 0xFFE5534B.toInt()   // 深淺色底都看得清楚（審查 #1269）
         const val EXTRA_BRAND = "brand_id"
         const val EXTRA_ID = "record_id"
     }
