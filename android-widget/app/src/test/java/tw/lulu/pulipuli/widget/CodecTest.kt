@@ -27,7 +27,7 @@ class CodecTest {
     /* 每日預設時段分月份（恩恩 2026-12-20）：改哪個月就只影響那個月和之後；某天自訂優先；格式壞的不收 */
     @Test fun slotHistByMonth() {
         val opts = """[{"brand_id":"b_main","store":{"name":"Pulipuli.studio"},
-          "sched":{"slots":["13:00","19:00"],"slotHist":[{"from":"2027-01","slots":["15:00","13:00"]},{"from":"bad","slots":["09:00"]},{"from":"2027-03","slots":["11:00"]}],
+          "sched":{"slots":["13:00","19:00"],"slotHist":[{"from":"2027-01","slots":["15:00","13:00"]},{"from":"bad","slots":["09:00"]},{"from":"2026-13","slots":["09:00"]},{"from":"2027-01","slots":["08:00"]},{"from":"2027-03","slots":["11:00"]}],
            "days":{"2027-01-10":{"slots":["10:00"]},"2027-01-11":{"off":true}}}}]"""
         val cache = Codec.readCache(Codec.buildCache(brands, opts, "[]", "2026-12-13").toString())!!
         val b = cache.brands.first { it.id == "b_main" }

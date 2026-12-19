@@ -22,6 +22,8 @@ object Codec {
         return if (v is Number && v.toDouble().isFinite()) v.toDouble() else null
     }
 
+    private val YM = Regex("""\d{4}-(0[1-9]|1[0-2])""")
+
     private fun strings(a: JSONArray?): List<String> =
         if (a == null) emptyList() else (0 until a.length()).map { a.optString(it, "") }.filter { Rules.toMin(it) != null }
 
@@ -74,11 +76,12 @@ object Codec {
                 .put("slots", JSONArray(sched?.optJSONArray("slots")?.let { strings(it) } ?: listOf("11:00", "15:00", "19:00")))
                 .put("slotHist", JSONArray().also { out ->
                     val ha = sched?.optJSONArray("slotHist")
+                    val seen = HashSet<String>()
                     if (ha != null) for (i in 0 until ha.length()) {
                         val h = ha.optJSONObject(i) ?: continue
                         val from = h.str("from")
                         val sl = h.optJSONArray("slots") ?: continue
-                        if (!Regex("""\d{4}-\d{2}""").matches(from)) continue
+                        if (!YM.matches(from) || !seen.add(from)) continue   // 格式要對、同一個月只留第一筆（跟網頁版一樣）
                         out.put(JSONObject().put("from", from).put("slots", JSONArray(strings(sl))))
                     }
                 })

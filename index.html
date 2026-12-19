@@ -4206,8 +4206,15 @@ function renderSchedCfg(){
   const sp=document.createElement('div'); sp.className='blk';
   const ym=schedY+'-'+pad(schedM+1), ymLabel=schedY+'年'+(schedM+1)+'月';
   const curSl=defSlotsFor(ym);
+  /* 後面某個月已經另外設定過：只會改到那個月之前（審查 #1306：說明要跟實際一樣） */
+  const nextH=slotHist().filter(h=>h&&h.from>ym).sort((a,b)=>a.from<b.from?-1:a.from>b.from?1:0)[0];
+  const ymTxt=v=>{const a=v.split('-');return a[0]+'年'+(+a[1])+'月';};
+  let until='和之後的月份';
+  if(nextH){const a=nextH.from.split('-').map(Number);let py=a[0],pm=a[1]-1;if(pm<1){pm=12;py--;}
+    const prev=py+'-'+pad(pm);
+    until=(prev===ym?'':'到 '+ymTxt(prev))+'（'+ymTxt(nextH.from)+'起另外設定過，不會變）';}
   sp.innerHTML='<div class="blk-t">每日預設時段（'+ymLabel+'起）</div>'+
-    '<div class="note-mini" style="margin:0 0 8px">這裡改的只會套用到 '+ymLabel+' 和之後的月份，之前的月份維持原本的時段。改動會即時反映在上方預覽：</div>';
+    '<div class="note-mini" style="margin:0 0 8px">這裡改的只會套用到 '+ymLabel+' '+until+'，之前的月份維持原本的時段。改動會即時反映在上方預覽：</div>';
   const slotChips=document.createElement('div'); slotChips.className='chips';
   curSl.forEach(t=>{
     const ch=document.createElement('button'); ch.className='chip on';
@@ -4915,8 +4922,8 @@ function sanitizeOpts(src){
     o.sched={slots:Array.isArray(sc.slots)?sc.slots.map(toTime).filter(Boolean):['11:00','15:00','19:00'],days:days};
     if(Array.isArray(sc.slotHist)){
       const seen={};
-      o.sched.slotHist=sc.slotHist.filter(h=>isObj(h)&&typeof h.from==='string'&&/^\d{4}-\d{2}$/.test(h.from)&&Array.isArray(h.slots)&&!seen[h.from]&&(seen[h.from]=1))
-        .map(h=>({from:h.from,slots:h.slots.map(toTime).filter(Boolean)})).sort((a,b)=>a.from<b.from?-1:1).slice(-120);
+      o.sched.slotHist=sc.slotHist.filter(h=>isObj(h)&&typeof h.from==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(h.from)&&Array.isArray(h.slots)&&!seen[h.from]&&(seen[h.from]=1))
+        .map(h=>({from:h.from,slots:h.slots.map(toTime).filter(Boolean)})).sort((a,b)=>a.from<b.from?-1:a.from>b.from?1:0).slice(-120);
     }
     if(sc.footer!=null)o.sched.footer=toStr(sc.footer,2000);
     if(sc.font!=null)o.sched.font=(sc.font==='inherit'||FONT_OPTIONS.some(f=>f[0]===sc.font))?sc.font:'system';
