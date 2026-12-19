@@ -2386,11 +2386,25 @@ function timeSelects(val,onChange){
 const saveSched=()=>{saveOpts();scheduleSync();};
 const dayCfg=ds=>opts.sched.days[ds]||null;
 const isOffDay=ds=>{const c=dayCfg(ds);return !!(c&&c.off);};
+/* 每日預設時段分月份（恩恩 2026-12-20）：改時段只影響「正在看的那個月和之後」，之前的月份維持原本的時段。
+   opts.sched.slotHist＝[{from:'YYYY-MM',slots:[...]}]；某天用 from 小於等於那個月、最新的一筆；都沒有就用 opts.sched.slots。 */
+function slotHist(){return Array.isArray(opts.sched.slotHist)?opts.sched.slotHist:[];}
+function defSlotsFor(ym){
+  let best=null;
+  slotHist().forEach(h=>{if(h&&h.from<=ym&&(!best||h.from>best.from))best=h;});
+  return (best?best.slots:opts.sched.slots).slice().sort();
+}
+function setDefSlots(ym,slots){
+  const h=slotHist().filter(x=>x&&x.from!==ym);
+  h.push({from:ym,slots:slots.slice().sort()});
+  h.sort((a,b)=>a.from<b.from?-1:a.from>b.from?1:0);
+  opts.sched.slotHist=h;
+}
 function effSlots(ds){
   const c=dayCfg(ds);
   if(c&&c.off)return [];
   if(c&&c.slots)return c.slots.slice().sort();
-  return opts.sched.slots.slice().sort();
+  return defSlotsFor(String(ds).slice(0,7));
 }
 
 function resetForms(){
@@ -4190,14 +4204,16 @@ function renderSchedCfg(){
   const body=$('#schedCfgBody'); if(!body)return;
   body.innerHTML='';
   const sp=document.createElement('div'); sp.className='blk';
-  sp.innerHTML='<div class="blk-t">每日預設時段</div>'+
-    '<div class="note-mini" style="margin:0 0 8px">改動會即時反映在上方預覽：</div>';
+  const ym=schedY+'-'+pad(schedM+1), ymLabel=schedY+'年'+(schedM+1)+'月';
+  const curSl=defSlotsFor(ym);
+  sp.innerHTML='<div class="blk-t">每日預設時段（'+ymLabel+'起）</div>'+
+    '<div class="note-mini" style="margin:0 0 8px">這裡改的只會套用到 '+ymLabel+' 和之後的月份，之前的月份維持原本的時段。改動會即時反映在上方預覽：</div>';
   const slotChips=document.createElement('div'); slotChips.className='chips';
-  opts.sched.slots.slice().sort().forEach(t=>{
+  curSl.forEach(t=>{
     const ch=document.createElement('button'); ch.className='chip on';
     ch.innerHTML=esc(t)+'　'+ic('x');
     ch.onclick=()=>{
-      opts.sched.slots=opts.sched.slots.filter(x=>x!==t);
+      setDefSlots(ym,curSl.filter(x=>x!==t));
       saveSched(); renderSchedCfg(); renderSchedPage();
     };
     slotChips.appendChild(ch);
@@ -4210,8 +4226,8 @@ function renderSchedCfg(){
   const ab=document.createElement('button'); ab.className='mini-btn solid'; ab.textContent='新增時段';
   ab.onclick=()=>{
     if(!newSlot){toast('請先選時間');return;}
-    if(opts.sched.slots.includes(newSlot)){toast('這個時段已存在');return;}
-    opts.sched.slots.push(newSlot); opts.sched.slots.sort();
+    if(curSl.includes(newSlot)){toast('這個時段已存在');return;}
+    setDefSlots(ym,curSl.concat([newSlot]));
     saveSched(); renderSchedCfg(); renderSchedPage();
   };
   addRow.appendChild(ab);
@@ -4897,12 +4913,17 @@ function sanitizeOpts(src){
       else if(Array.isArray(v.slots))days[ds]=keepUnknown(v,{slots:v.slots.map(toTime).filter(Boolean)},['off','slots']);
     });
     o.sched={slots:Array.isArray(sc.slots)?sc.slots.map(toTime).filter(Boolean):['11:00','15:00','19:00'],days:days};
+    if(Array.isArray(sc.slotHist)){
+      const seen={};
+      o.sched.slotHist=sc.slotHist.filter(h=>isObj(h)&&typeof h.from==='string'&&/^\d{4}-\d{2}$/.test(h.from)&&Array.isArray(h.slots)&&!seen[h.from]&&(seen[h.from]=1))
+        .map(h=>({from:h.from,slots:h.slots.map(toTime).filter(Boolean)})).sort((a,b)=>a.from<b.from?-1:1).slice(-120);
+    }
     if(sc.footer!=null)o.sched.footer=toStr(sc.footer,2000);
     if(sc.font!=null)o.sched.font=(sc.font==='inherit'||FONT_OPTIONS.some(f=>f[0]===sc.font))?sc.font:'system';
     if(sc.themeSet!=null)o.sched.themeSet=toStr(sc.themeSet,64)||'inherit';
     const pa=toNum(sc.panelAlpha);
     if(pa!=null)o.sched.panelAlpha=clamp01(pa);
-    keepUnknown(sc,o.sched,['slots','days','footer','font','themeSet','panelAlpha']);
+    keepUnknown(sc,o.sched,['slots','slotHist','days','footer','font','themeSet','panelAlpha']);
   }
   if(isObj(src.look)){
     const lk=src.look;

@@ -72,6 +72,16 @@ object Codec {
                 .put("short", Rules.shortName(storeName, p.str("name")))
                 .put("bookSvc", svc)
                 .put("slots", JSONArray(sched?.optJSONArray("slots")?.let { strings(it) } ?: listOf("11:00", "15:00", "19:00")))
+                .put("slotHist", JSONArray().also { out ->
+                    val ha = sched?.optJSONArray("slotHist")
+                    if (ha != null) for (i in 0 until ha.length()) {
+                        val h = ha.optJSONObject(i) ?: continue
+                        val from = h.str("from")
+                        val sl = h.optJSONArray("slots") ?: continue
+                        if (!Regex("""\d{4}-\d{2}""").matches(from)) continue
+                        out.put(JSONObject().put("from", from).put("slots", JSONArray(strings(sl))))
+                    }
+                })
                 .put("days", daysOut))
             alive.add(id)
         }
@@ -131,11 +141,16 @@ object Codec {
                         days[k] = DayCfg(c.optBoolean("off", false), c.optJSONArray("slots")?.let { strings(it) })
                     }
                 }
+                val hist = ArrayList<Pair<String, List<String>>>()
+                o.optJSONArray("slotHist")?.let { ha ->
+                    for (i in 0 until ha.length()) ha.optJSONObject(i)?.let { h -> hist.add(h.str("from") to strings(h.optJSONArray("slots"))) }
+                }
                 val cm = o.optJSONObject("commission")
                 Brand(o.str("id"), o.str("name"), o.str("short"), items(o.optJSONArray("bookSvc")),
                     strings(o.optJSONArray("slots")), days,
                     if (cm == null) Commission() else Commission(cm.optBoolean("enabled", false), cm.optDouble("rate", 0.0),
-                        cm.optDouble("legacyRate", 0.0), if (cm.has("cap")) cm.optLong("cap") else null))
+                        cm.optDouble("legacyRate", 0.0), if (cm.has("cap")) cm.optLong("cap") else null),
+                    hist)
             }
             val bookings = bookingsFromJson(j.optJSONArray("bookings") ?: JSONArray())
             Cache(brands, bookings, j.optBoolean("truncated", false))

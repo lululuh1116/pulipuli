@@ -16,6 +16,8 @@ data class Brand(
     val slots: List<String>,
     val days: Map<String, DayCfg>,
     val commission: Commission = Commission(),
+    /* 每日預設時段分月份（網頁版 opts.sched.slotHist，恩恩 2026-12-20）：from＝YYYY-MM，從那個月起用這組時段 */
+    val slotHist: List<Pair<String, List<String>>> = emptyList(),
 )
 
 /* 抽成設定（網頁版 commissionCfg：opts.commission）。legacyRate＝舊紀錄沒存比例時用的；cap＝每月上限（null＝沒有上限）。 */
@@ -64,7 +66,10 @@ object Rules {
     fun slotsFor(b: Brand, date: String): List<String> {
         val c = b.days[date]
         if (c != null && c.off) return emptyList()
-        return (c?.slots ?: b.slots).sorted()
+        if (c?.slots != null) return c.slots.sorted()
+        val ym = date.take(7)
+        val h = b.slotHist.filter { it.first <= ym }.maxByOrNull { it.first }
+        return (h?.second ?: b.slots).sorted()
     }
 
     fun isOffDay(b: Brand, date: String): Boolean = b.days[date]?.off == true
