@@ -254,6 +254,10 @@ main{padding:14px 16px 120px;max-width:560px;margin:0 auto}
 .ch-sub{margin:6px 0 2px;padding:8px 0 2px 12px;border-left:3px solid var(--btn,var(--brown))}
 .ch-sub-t{font-size:12px;color:var(--brown-soft);margin-bottom:6px}
 
+/* 卸甲點幾次算幾份：選了的旁邊有「－」 */
+.qty-chip{display:inline-flex;align-items:center;gap:4px}
+.qty-minus{width:32px;height:32px;border-radius:50%;background:var(--milk);color:var(--brown-2);font-size:18px;font-weight:800;line-height:1;display:inline-flex;align-items:center;justify-content:center}
+
 /* ===== Bottom Sheet ===== */
 .sheet-mask{
   position:fixed;inset:0;background:rgba(70,52,36,.35);z-index:40;
@@ -1638,10 +1642,38 @@ function renderBkNotice(){
   });
 }
 
+/* 基礎服務可以複選（恩恩 2026-12-20，例：單色.手＋單色.腳）。存法：breakdown.base 留第一個（舊版看得懂），
+   breakdown.bases 存全部（兩個以上才有）。讀的時候一律用 baseList()。 */
+function baseList(bd){
+  if(!bd)return [];
+  if(Array.isArray(bd.bases)&&bd.bases.length)return bd.bases;
+  return bd.base?[bd.base]:[];
+}
+function baseNames(bd){return baseList(bd).map(b=>b.name).join('＋');}
+/* 服務佔比：一筆收入有好幾個基礎服務時，金額照各自價格比例分給每個服務 */
+function svcShares(r){
+  const bl=baseList(r.breakdown);
+  if(bl.length<=1)return [[bl.length?bl[0].name:'其他',r.amount]];
+  const tot=bl.reduce((t,b)=>t+(b.price>0?b.price:0),0);
+  return bl.map(b=>[b.name,tot>0?r.amount*(b.price>0?b.price:0)/tot:r.amount/bl.length]);
+}
+/* 卸甲可以重複點（恩恩 2026-12-21，跟茶六點餐一樣：點兩次＝兩份，例：手、腳各卸一次）。
+   存法跟基礎服務一樣：breakdown.removal 留第一個，breakdown.removals 存全部（兩份以上才有）。 */
+function removalList(bd){
+  if(!bd)return [];
+  if(Array.isArray(bd.removals)&&bd.removals.length)return bd.removals;
+  return bd.removal?[bd.removal]:[];
+}
+/* 同名的併在一起：[{name,price,n}] */
+function groupItems(list){
+  const out=[];
+  list.forEach(x=>{const g=out.find(y=>y.name===x.name&&y.price===x.price);if(g)g.n++;else out.push({name:x.name,price:x.price,n:1});});
+  return out;
+}
 function recTitle(r){
   if(r.type==='booking')return (r.time?r.time+'　':'')+r.name;
   if(r.type==='income'){
-    const base=r.breakdown&&r.breakdown.base?r.breakdown.base.name:'收入';
+    const base=baseNames(r.breakdown)||'收入';
     const extra=(r.breakdown&&r.breakdown.addons&&r.breakdown.addons.length)?'＋'+r.breakdown.addons.length+'項加價':'';
     const bkT=r.bkTime?r.bkTime+' ':'';
     return bkT+base+extra;
@@ -1661,8 +1693,8 @@ function recSub(r){
   if(r.type==='income'){
     const parts=[];
     if(r.breakdown){
-      if(r.breakdown.removal)parts.push(r.breakdown.removal.name);
-      if(r.breakdown.addons)r.breakdown.addons.forEach(a=>parts.push(a.name));
+      groupItems(removalList(r.breakdown)).forEach(g=>parts.push(g.name+(g.n>1?'×'+g.n:'')));
+      if(r.breakdown.addons)groupItems(r.breakdown.addons).forEach(g=>parts.push(g.name+(g.n>1?'×'+g.n:'')));
     }
     if(r.discount&&r.discount.label)parts.push(r.discount.label);
     if(r.note)parts.push(r.note);
@@ -1736,10 +1768,10 @@ function openRecCard(r,readOnly){
     const b=r.breakdown||{};
     title=r.customer||'（沒填客人）';
     row('管道',r.bkChannel);
-    if(b.base)row('基礎服務',b.base.name,pr(b.base.price));
-    (b.addons||[]).forEach((a,i)=>row(i?'':'加價',a.name,pr(a.price)));
-    if(b.removal)row('卸甲',b.removal.name,b.removal.price>0?money(b.removal.price):'免費');
-    if(!b.base&&r.items&&r.items.length)row('項目',r.items.join('、'));
+    baseList(b).forEach((x,i)=>row(i?'':'基礎服務',x.name,pr(x.price)));
+    groupItems(b.addons||[]).forEach((g,i)=>row(i?'':'加價',g.name+(g.n>1?' ×'+g.n:''),pr(g.price*g.n)));
+    groupItems(removalList(b)).forEach((g,i)=>row(i?'':'卸甲',g.name+(g.n>1?' ×'+g.n:''),g.price>0?money(g.price*g.n):'免費'));
+    if(!baseList(b).length&&r.items&&r.items.length)row('項目',r.items.join('、'));
     if(r.discount&&r.discount.label)row('優惠',r.discount.label);
     if(r.deposit>0)row('已收訂金',money(r.deposit));
     row('備註',r.note);
@@ -2211,8 +2243,7 @@ function renderRep(){
   const svcMap=Object.create(null);   /* 沒有原型：客人／服務名稱是 __proto__、constructor 也不會出事 */
   rs.forEach(r=>{
     if(r.type!=='income')return;
-    const name=r.breakdown&&r.breakdown.base?r.breakdown.base.name:'其他';
-    svcMap[name]=(svcMap[name]||0)+r.amount;
+    svcShares(r).forEach(([name,v])=>{svcMap[name]=(svcMap[name]||0)+v;});
   });
   const svcData=groupTopSvc(
     Object.keys(svcMap).map((k,i)=>({label:k,value:svcMap[k],color:pieColors()[i%pieColors().length]}))
@@ -2352,7 +2383,7 @@ $('#custMask').onclick=()=>{$('#custMask').classList.remove('show');$('#custShee
 
 /* ========= 記帳 Bottom Sheet ========= */
 let entryMode='income';
-let inSel={base:null,addons:[],extra:'',extraName:'',removal:null,freeRemoval:false,pct:null,fixed:null,custom:'',note:'',customer:'',monthly:'',monthlyName:'',commissionRate:''};
+let inSel={bases:[],addons:[],extra:'',extraName:'',removals:[],freeRemoval:false,pct:null,fixed:null,custom:'',note:'',customer:'',monthly:'',monthlyName:'',commissionRate:''};
 let exSel={cat:Object.keys(opts.expCats)[0],items:[],other:'',note:''};
 let calcExpr='';
 let editingId=null;   /* 正在編輯的紀錄 id；null 表示新增 */
@@ -2428,7 +2459,7 @@ function effSlots(ds){
 }
 
 function resetForms(){
-  inSel={base:null,addons:[],extra:'',extraName:'',removal:null,freeRemoval:false,pct:null,fixed:null,custom:'',note:'',customer:'',monthly:'',monthlyName:'',commissionRate:''};
+  inSel={bases:[],addons:[],extra:'',extraName:'',removals:[],freeRemoval:false,pct:null,fixed:null,custom:'',note:'',customer:'',monthly:'',monthlyName:'',commissionRate:''};
   exSel={cat:Object.keys(opts.expCats)[0],items:[],other:'',note:''};
   bkSel={name:'',time:'',channel:'',channelOther:'',plans:[],planNote:'',deposit:''};
   calcExpr='';
@@ -2470,11 +2501,11 @@ function openCheckout(bk){
   const plans=bk.plans||(bk.plan?[bk.plan]:[]);
   plans.forEach(p=>{
     const b=opts.base.find(o=>o.name===p.name);
-    if(b&&!inSel.base){inSel.base=b;return;}
+    if(b){if(!inSel.bases.some(x=>x.id===b.id))inSel.bases.push(b);return;}
     const a=opts.addon.find(o=>o.name===p.name);
     if(a&&!inSel.addons.some(x=>x.id===a.id)){inSel.addons.push(a);return;}
     const rm=opts.removal.find(o=>o.name===p.name);
-    if(rm&&!inSel.removal){inSel.removal=rm;return;}
+    if(rm){inSel.removals.push(rm);return;}
     /* 對不到清單的項目也要算進金額 */
     inSel.addons.push({id:'x_'+uid(),name:p.name,price:p.price});
   });
@@ -2540,30 +2571,30 @@ function prefillIncome(r){
   const bd=r.breakdown||{};
   const findBy=(arr,it)=>arr.find(o=>o.name===it.name&&o.price===it.price)||arr.find(o=>o.name===it.name);
   /* [FIX] 補上 extraName、monthlyName，避免編輯後按 OK 時 undefined.trim() 閃退 */
-  inSel={base:null,addons:[],extra:'',extraName:'',removal:null,freeRemoval:false,pct:null,fixed:null,custom:'',note:r.note||'',customer:r.customer||'',monthly:'',monthlyName:'',commissionRate:String(Math.round(recordCommissionRate(r)*1000)/10)};
+  inSel={bases:[],addons:[],extra:'',extraName:'',removals:[],freeRemoval:false,pct:null,fixed:null,custom:'',note:r.note||'',customer:r.customer||'',monthly:'',monthlyName:'',commissionRate:String(Math.round(recordCommissionRate(r)*1000)/10)};
   /* 結帳時收的訂金：編輯時回填，底部才會照樣顯示「已收訂金／現場應收」 */
   inSel.depositPaid=(typeof r.deposit==='number'&&r.deposit>0)?r.deposit:0;
   exSel={cat:Object.keys(opts.expCats)[0],items:[],other:'',note:''};
   calcExpr='';
-  if(bd.base){
-    /* [FIX] 原本的 else-if 條件與 hit 重複，第三分支永遠不會執行；
-       改為：優惠款（isMonthly 旗標或舊資料名稱判斷）回填優惠欄位，
-       其餘服務找不到清單時顯示「（已停用）」chip 保留原價 */
-    if(bd.base.isMonthly||bd.base.name==='當月優惠款'){
-      inSel.monthly=String(bd.base.price);
-      inSel.monthlyName=(bd.base.name==='當月優惠款')?'':bd.base.name;
+  baseList(bd).forEach(bb=>{
+    /* 優惠款（isMonthly 旗標或舊資料名稱判斷）回填優惠欄位；
+       其餘服務找不到清單時顯示「（已停用）」chip 保留原價。基礎服務可以複選。 */
+    if(bb.isMonthly||bb.name==='當月優惠款'){
+      inSel.monthly=String(bb.price);
+      inSel.monthlyName=(bb.name==='當月優惠款')?'':bb.name;
     }else{
-      inSel.base=findBy(opts.base,bd.base)||{id:'x_'+uid(),name:bd.base.name,price:bd.base.price};
+      const hit=findBy(opts.base,bb)||{id:'x_'+uid(),name:bb.name,price:bb.price};
+      if(!inSel.bases.some(x=>x.id===hit.id))inSel.bases.push(hit);
     }
-  }
+  });
   (bd.addons||[]).forEach(a=>{
     if(a.isExtra||a.name==='款式加價'){inSel.extra=String(a.price);inSel.extraName=(a.name==='款式加價')?'':a.name;return;}
-    inSel.addons.push(findBy(opts.addon,a)||{id:'x_'+uid(),name:a.name,price:a.price});
+    inSel.addons.push(findBy(opts.addon,a)||inSel.addons.find(x=>x.name===a.name&&x.price===a.price)||{id:'x_'+uid(),name:a.name,price:a.price});
   });
-  if(bd.removal){
-    const m=findBy(opts.removal,bd.removal);
-    inSel.removal=m||{id:'x_'+uid(),name:bd.removal.name,price:bd.removal.price};
-  }
+  removalList(bd).forEach(rv=>{
+    const m=findBy(opts.removal,rv)||inSel.removals.find(x=>x.name===rv.name)||{id:'x_'+uid(),name:rv.name,price:rv.price};
+    inSel.removals.push(m);
+  });
   if(r.discount){
     if(r.discount.pct)inSel.pct=r.discount.pct;
     if(r.discount.fixed)inSel.fixed=r.discount.fixed;
@@ -2578,7 +2609,7 @@ function prefillExpense(r){
   const known=opts.expCats[cat]||[];
   const items=[],others=[];
   (r.items||[]).forEach(n=>known.includes(n)?items.push(n):others.push(n));
-  inSel={base:null,addons:[],extra:'',extraName:'',removal:null,freeRemoval:false,pct:null,fixed:null,custom:'',note:'',customer:'',monthly:'',monthlyName:'',commissionRate:''};
+  inSel={bases:[],addons:[],extra:'',extraName:'',removals:[],freeRemoval:false,pct:null,fixed:null,custom:'',note:'',customer:'',monthly:'',monthlyName:'',commissionRate:''};
   exSel={cat:cat,items:items,other:others.join('、'),note:r.note||''};
   calcExpr=String(r.amount);
 }
@@ -2613,12 +2644,12 @@ function blk(title){
 
 function incomeTotal(){
   let sub=0;
-  if(inSel.base)sub+=inSel.base.price;
+  if(inSel.bases.length)inSel.bases.forEach(b=>sub+=b.price);
   else{const mo=parseFloat(inSel.monthly);if(!isNaN(mo)&&mo>=0)sub+=mo;}
   inSel.addons.forEach(a=>sub+=a.price);
   const ex=parseFloat(inSel.extra);
   if(!isNaN(ex)&&ex>0)sub+=ex;
-  if(inSel.removal&&!inSel.freeRemoval)sub+=inSel.removal.price;
+  if(!inSel.freeRemoval)inSel.removals.forEach(x=>sub+=x.price);
   let t=sub;
   if(inSel.pct)t=t*inSel.pct;
   if(inSel.fixed)t-=inSel.fixed;
@@ -2648,7 +2679,7 @@ function updateFoot(){
       :'顧客支付金額';
     val.textContent=money(incomeTotal());
     val.classList.remove('ex'); ok.classList.remove('ex');
-    const hasAny=inSel.base||inSel.monthly!==''||inSel.addons.length>0||inSel.removal||inSel.freeRemoval||inSel.pct||(inSel.extra&&parseFloat(inSel.extra)>0);
+    const hasAny=inSel.bases.length||inSel.monthly!==''||inSel.addons.length>0||inSel.removals.length||inSel.freeRemoval||inSel.pct||(inSel.extra&&parseFloat(inSel.extra)>0);
     ok.disabled=!hasAny;
   }else if(entryMode==='expense'){
     lab.textContent='本筆採購總費用';
@@ -2759,22 +2790,45 @@ function renderBooking(body){
   body.appendChild(buildBookAdmin());
 }
 
+/* 點幾次算幾份的按鈕（卸甲、加價項目；恩恩 2026-12-21，跟茶六點餐一樣）：點一下加一份，選了的旁邊有「－」少一份 */
+function qtyChip(box,key,o,label){
+  const n=inSel[key].filter(x=>x.id===o.id).length;
+  const wrap=document.createElement('span'); wrap.className='qty-chip';
+  wrap.appendChild(chipBtn(label+(n>1?' ×'+n:''),o.price,n>0,()=>{inSel[key].push(o);renderEntryBody();}));
+  if(n>0){
+    const mb=document.createElement('button'); mb.className='qty-minus'; mb.type='button'; mb.textContent='－';
+    mb.setAttribute('aria-label','少一份'+o.name);
+    mb.onclick=()=>{const arr=inSel[key];for(let i=arr.length-1;i>=0;i--){if(arr[i].id===o.id){arr.splice(i,1);break;}}renderEntryBody();};
+    wrap.appendChild(mb);
+  }
+  box.appendChild(wrap);
+}
+/* 清單上已經沒有的項目（已停用）也照份數顯示 */
+function qtyChipsGone(box,key,list){
+  const seen={};
+  inSel[key].forEach(x=>{
+    if(list.some(o=>o.id===x.id)||seen[x.id])return;
+    seen[x.id]=1; qtyChip(box,key,x,x.name+'（已停用）');
+  });
+}
+
 /* ---- 收入頁 ---- */
 function renderIncome(body){
-  /* 基礎服務（單選） */
-  const b1=blk('基礎服務（單選）');
+  /* 基礎服務（可複選；恩恩 2026-12-20：有人手＋腳一起做） */
+  const b1=blk('基礎服務（可複選）');
   opts.base.forEach(o=>{
-    b1.chips.appendChild(chipBtn(o.name,o.price,inSel.base&&inSel.base.id===o.id,()=>{
-      inSel.base=(inSel.base&&inSel.base.id===o.id)?null:o;
-      if(inSel.base)inSel.monthly='';
+    const on=inSel.bases.some(x=>x.id===o.id);
+    b1.chips.appendChild(chipBtn(o.name,o.price,on,()=>{
+      inSel.bases=on?inSel.bases.filter(x=>x.id!==o.id):inSel.bases.concat([o]);
+      if(inSel.bases.length)inSel.monthly='';
       renderEntryBody();
     }));
   });
-  if(inSel.base&&!opts.base.some(o=>o.id===inSel.base.id)){
-    b1.chips.appendChild(chipBtn(inSel.base.name+'（已停用）',inSel.base.price,true,()=>{
-      inSel.base=null; renderEntryBody();
+  inSel.bases.filter(x=>!opts.base.some(o=>o.id===x.id)).forEach(x=>{
+    b1.chips.appendChild(chipBtn(x.name+'（已停用）',x.price,true,()=>{
+      inSel.bases=inSel.bases.filter(y=>y!==x); renderEntryBody();
     }));
-  }
+  });
   const miWrap=document.createElement('div');
   miWrap.className='combo-input';
   const miName=document.createElement('input');
@@ -2787,7 +2841,7 @@ function renderIncome(body){
   mi.style.width='100px'; mi.value=inSel.monthly||'';
   mi.oninput=()=>{
     inSel.monthly=mi.value;
-    if(mi.value)inSel.base=null;
+    if(mi.value)inSel.bases=[];
     updateFoot();
   };
   mi.onchange=()=>{if(inSel.monthly)renderEntryBody();};
@@ -2795,21 +2849,10 @@ function renderIncome(body){
   b1.chips.appendChild(miWrap);
   body.appendChild(b1.wrap);
 
-  /* 加價項目（複選） */
-  const b2=blk('加價項目（可複選）');
-  opts.addon.forEach(o=>{
-    const on=inSel.addons.some(a=>a.id===o.id);
-    b2.chips.appendChild(chipBtn(o.name,o.price,on,()=>{
-      if(on)inSel.addons=inSel.addons.filter(a=>a.id!==o.id);
-      else inSel.addons.push(o);
-      renderEntryBody();
-    }));
-  });
-  inSel.addons.filter(a=>!opts.addon.some(o=>o.id===a.id)).forEach(a=>{
-    b2.chips.appendChild(chipBtn(a.name+'（已停用）',a.price,true,()=>{
-      inSel.addons=inSel.addons.filter(x=>x.id!==a.id); renderEntryBody();
-    }));
-  });
+  /* 加價項目：點幾次算幾份（恩恩 2026-12-21） */
+  const b2=blk('加價項目（點幾次算幾份）');
+  opts.addon.forEach(o=>qtyChip(b2.chips,'addons',o,o.name));
+  qtyChipsGone(b2.chips,'addons',opts.addon);
   const xiWrap=document.createElement('div');
   xiWrap.className='combo-input';
   const xiName=document.createElement('input');
@@ -2825,19 +2868,10 @@ function renderIncome(body){
   b2.chips.appendChild(xiWrap);
   body.appendChild(b2.wrap);
 
-  /* 卸甲續作（單選） */
-  const b3=blk('卸甲（單選）');
-  opts.removal.forEach(o=>{
-    b3.chips.appendChild(chipBtn(o.name,o.price,inSel.removal&&inSel.removal.id===o.id,()=>{
-      inSel.removal=(inSel.removal&&inSel.removal.id===o.id)?null:o;
-      renderEntryBody();
-    }));
-  });
-  if(inSel.removal&&!opts.removal.some(o=>o.id===inSel.removal.id)){
-    b3.chips.appendChild(chipBtn(inSel.removal.name+'（已停用）',inSel.removal.price,true,()=>{
-      inSel.removal=null; inSel.freeRemoval=false; renderEntryBody();
-    }));
-  }
+  /* 卸甲：點幾次算幾份（恩恩 2026-12-21） */
+  const b3=blk('卸甲（點幾次算幾份）');
+  opts.removal.forEach(o=>qtyChip(b3.chips,'removals',o,o.name));
+  qtyChipsGone(b3.chips,'removals',opts.removal);
   b3.chips.appendChild(chipBtn('新客免費卸甲',null,inSel.freeRemoval,()=>{
     inSel.freeRemoval=!inSel.freeRemoval; renderEntryBody();
   }));
@@ -3115,16 +3149,17 @@ $('#okBtn').onclick=()=>{
   if(entryMode==='income'){
     const mo=parseFloat(inSel.monthly);
     /* [FIX] monthlyName/extraName 加 (||'') 防呆，優惠款加 isMonthly 旗標供編輯時辨識 */
-    const baseObj=inSel.base?{name:inSel.base.name,price:inSel.base.price}
+    const baseArr=inSel.bases.map(b=>({name:b.name,price:b.price}));
+    const baseObj=baseArr.length?baseArr[0]
       :((!isNaN(mo)&&mo>=0&&inSel.monthly!=='')?{name:((inSel.monthlyName||'').trim()||'當月優惠款'),price:mo,isMonthly:true}:null);
-    const hasAny=baseObj||inSel.addons.length>0||inSel.removal||inSel.freeRemoval||inSel.pct||(inSel.extra&&parseFloat(inSel.extra)>0);
+    const hasAny=baseObj||inSel.addons.length>0||inSel.removals.length||inSel.freeRemoval||inSel.pct||(inSel.extra&&parseFloat(inSel.extra)>0);
     if(!hasAny)return;
-    const baseName=baseObj?baseObj.name:(inSel.removal?inSel.removal.name:(inSel.freeRemoval?'新客免費卸甲':'其他'));
-    const items=[baseName].concat(inSel.addons.map(a=>a.name));
-    if(inSel.removal)items.push(inSel.removal.name);
+    const baseName=baseArr.length>1?baseArr.map(b=>b.name).join('＋'):baseObj?baseObj.name:(inSel.removals.length?inSel.removals[0].name:(inSel.freeRemoval?'新客免費卸甲':'其他'));
+    const items=(baseArr.length>1?baseArr.map(b=>b.name):[baseName]).concat(inSel.addons.map(a=>a.name));
+    inSel.removals.forEach(x=>items.push(x.name));
     const dParts=[];
     if(inSel.pct)dParts.push(Math.round(inSel.pct*100)/10+'折');
-    if(inSel.freeRemoval&&inSel.removal)dParts.push('新客免費卸甲');
+    if(inSel.freeRemoval&&inSel.removals.length)dParts.push('新客免費卸甲');
     if(inSel.fixed)dParts.push('折$'+inSel.fixed);
     const c=parseFloat(inSel.custom);
     if(!isNaN(c)&&c>0)dParts.push('折$'+c);
@@ -3133,9 +3168,11 @@ $('#okBtn').onclick=()=>{
       type:'income', date:editDate, amount:incomeTotal(), items:items,
       breakdown:{
         base:baseObj||{name:baseName,price:0},
+        ...(baseArr.length>1?{bases:baseArr}:{}),
         addons:inSel.addons.map(a=>({name:a.name,price:a.price}))
           .concat((!isNaN(ex)&&ex>0)?[{name:((inSel.extraName||'').trim()||'款式加價'),price:ex,isExtra:true}]:[]),
-        removal:inSel.removal?{name:inSel.removal.name,price:inSel.freeRemoval?0:inSel.removal.price}:null
+        removal:inSel.removals.length?{name:inSel.removals[0].name,price:inSel.freeRemoval?0:inSel.removals[0].price}:null,
+        ...(inSel.removals.length>1?{removals:inSel.removals.map(x=>({name:x.name,price:inSel.freeRemoval?0:x.price}))}:{})
       },
       discount:dParts.length?{label:dParts.join('・'),pct:inSel.pct,fixed:inSel.fixed||0,custom:isNaN(c)?0:c}:null,
       note:inSel.note.trim(),
@@ -3559,8 +3596,7 @@ async function exportReport(){
   const svcMap=Object.create(null);   /* 沒有原型：客人／服務名稱是 __proto__、constructor 也不會出事 */
   rs.forEach(r=>{
     if(r.type!=='income')return;
-    const name=r.breakdown&&r.breakdown.base?r.breakdown.base.name:'其他';
-    svcMap[name]=(svcMap[name]||0)+r.amount;
+    svcShares(r).forEach(([name,v])=>{svcMap[name]=(svcMap[name]||0)+v;});
   });
   const svcData=groupTopSvc(
     Object.keys(svcMap).map((k,i)=>({label:k,value:svcMap[k],color:pieColors()[i%pieColors().length]}))
@@ -4904,7 +4940,11 @@ function sanitizeRecord(r){
     return keepUnknown(r,o,REC_KNOWN);
   }
   const bd=isObj(r.breakdown)?r.breakdown:null;
-  if(bd)o.breakdown=keepUnknown(bd,{base:cleanItem(bd.base,false),addons:cleanItems(bd.addons,false),removal:cleanItem(bd.removal,false)},['base','addons','removal']);
+  if(bd){
+    o.breakdown=keepUnknown(bd,{base:cleanItem(bd.base,false),addons:cleanItems(bd.addons,false),removal:cleanItem(bd.removal,false)},['base','bases','addons','removal','removals']);
+    if(Array.isArray(bd.bases)){const bs=cleanItems(bd.bases,false);if(bs&&bs.length>1)o.breakdown.bases=bs;}   /* 基礎服務複選 */
+    if(Array.isArray(bd.removals)){const rs2=cleanItems(bd.removals,false);if(rs2&&rs2.length>1)o.breakdown.removals=rs2;}   /* 卸甲可重複 */
+  }
   o.customer=toStr(r.customer,100);
   const cr=toNum(r.commissionRate);
   if(cr!=null)o.commissionRate=clamp01(cr);
