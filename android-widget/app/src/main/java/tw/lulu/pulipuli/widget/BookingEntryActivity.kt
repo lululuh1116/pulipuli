@@ -78,6 +78,9 @@ class BookingEntryActivity : Activity() {
     private lateinit var timeRow: LinearLayout
     private lateinit var channelRow: LinearLayout
     private lateinit var channelOther: EditText
+    private lateinit var channelSubBox: LinearLayout
+    private lateinit var channelSubLabel: TextView
+    private lateinit var channelSubRow: LinearLayout
     private lateinit var svcLabel: TextView
     private lateinit var svcRow: LinearLayout
     private lateinit var noteView: EditText
@@ -210,8 +213,18 @@ class BookingEntryActivity : Activity() {
 
         form.addView(label("預約管道"))
         channelRow = chipRow(); form.addView(scroller(channelRow))
+        // 有分支的管道（OUO 的小樹Line）：選了之後多一排，選哪一種客人
+        channelSubBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(dp(10f), dp(4f), 0, 0) }
+        channelSubLabel = text("", 12f, c(R.color.widget_sub))
+        channelSubBox.addView(channelSubLabel)
+        channelSubRow = chipRow(); channelSubBox.addView(scroller(channelSubRow))
+        form.addView(channelSubBox)
         channelOther = input("其他管道（自行輸入）", InputType.TYPE_CLASS_TEXT, 50)
-        if (channel.isNotEmpty() && channel !in Rules.CHANNELS) { channelOther.setText(channel); channel = "" }
+        if (channel.isNotEmpty() && Rules.channelMain(brandId, channel).isEmpty()) {
+            // 上次用的管道這家店沒有（例如在 PuliPuli 選過「LINE」）：不要帶過來；自己打的才放進「其他」
+            if (Rules.CHANNELS.none { it == channel } && Rules.channelMain("b_mtiyak5waelvsm", channel).isEmpty()) channelOther.setText(channel)
+            channel = ""
+        }
         channelOther.setOnFocusChangeListener { _, focus -> if (focus && channel.isNotEmpty()) { channel = ""; renderChannels() } }
         form.addView(channelOther)
 
@@ -266,7 +279,7 @@ class BookingEntryActivity : Activity() {
         brandRow.removeAllViews()
         // 修改時不能換店（換店等於另一筆紀錄）
         brands.filter { !isEdit || it.id == brandId }.forEach { b ->
-            brandRow.addView(chip(b.short, b.id == brandId, color = colorOf(b.id)) { if (!isEdit) { brandId = b.id; chosen.clear(); render() } })
+            brandRow.addView(chip(b.short, b.id == brandId, color = colorOf(b.id)) { if (!isEdit) { brandId = b.id; chosen.clear(); if (Rules.channelMain(brandId, channel).isEmpty()) channel = ""; render() } })
         }
         renderDate()
         renderTimes()
@@ -347,12 +360,26 @@ class BookingEntryActivity : Activity() {
 
     private fun renderChannels() {
         channelRow.removeAllViews()
-        Rules.CHANNELS.forEach { ch ->
-            channelRow.addView(chip(ch, channel == ch) {
-                channel = if (channel == ch) "" else ch
+        val main = Rules.channelMain(brandId, channel)
+        Rules.channelsFor(brandId).forEach { ch ->
+            channelRow.addView(chip(ch, main == ch) {
+                channel = if (main == ch) "" else ch
                 if (channel.isNotEmpty()) channelOther.setText("")
                 renderChannels()
             })
+        }
+        channelSubRow.removeAllViews()
+        val subs = if (main.isEmpty()) null else Rules.channelSubs(brandId, main)
+        channelSubBox.visibility = if (subs == null) View.GONE else View.VISIBLE
+        if (subs != null) {
+            channelSubLabel.text = "$main 的哪一種客人？"
+            val cur = if (channel.startsWith(main + Rules.CH_SEP)) channel.substring(main.length + Rules.CH_SEP.length) else ""
+            subs.forEach { sb ->
+                channelSubRow.addView(chip(sb, cur == sb) {
+                    channel = if (cur == sb) main else main + Rules.CH_SEP + sb
+                    renderChannels()
+                })
+            }
         }
     }
 
@@ -388,7 +415,7 @@ class BookingEntryActivity : Activity() {
         nameView.setText(b.name)
         Fmt.parseDate(b.date)?.let { date = it }
         time = b.time
-        if (b.channel in Rules.CHANNELS) { channel = b.channel; channelOther.setText("") } else { channel = ""; channelOther.setText(b.channel) }
+        if (Rules.channelMain(brandId, b.channel).isNotEmpty()) { channel = b.channel; channelOther.setText("") } else { channel = ""; channelOther.setText(b.channel) }
         chosen.clear()
         b.plans.forEach { chosen[it.name] = it }
         originalPlans = chosen.keys.toList()
