@@ -52,6 +52,25 @@ object Rules {
     /* 網頁版預約管道（BK_CHANNELS）。 */
     val CHANNELS = listOf("LINE", "IG", "Threads", "FB", "電話")
 
+    /* 各店自己的預約管道（網頁版 BK_CH_BY_BRAND，LULU 2026-12-20 Q67A）：OUO 拿掉 LINE、電話，多「小樹Line」和三個分支，
+       選分支存成「小樹Line・新客」。沒列到的店用 CHANNELS。 */
+    const val CH_SEP = "・"
+    private val BY_BRAND: Map<String, Pair<List<String>, Map<String, List<String>>>> = mapOf(
+        "b_mtiyak5waelvsm" to (listOf("小樹Line", "IG", "Threads", "FB") to mapOf("小樹Line" to listOf("樹.舊客", "魷魚.舊客", "新客")))
+    )
+    fun channelsFor(brandId: String): List<String> = BY_BRAND[brandId]?.first ?: CHANNELS
+    fun channelSubs(brandId: String, ch: String): List<String>? = BY_BRAND[brandId]?.second?.get(ch)
+    /* 存的字對應到這家店哪一顆按鈕；對不上回空字串（當成自己打的「其他」） */
+    fun channelMain(brandId: String, v: String): String {
+        val list = channelsFor(brandId)
+        if (v in list) return v
+        for (m in list) {
+            val sb = channelSubs(brandId, m) ?: continue
+            if (v.startsWith(m + CH_SEP) && v.substring(m.length + CH_SEP.length) in sb) return m
+        }
+        return ""
+    }
+
     /* 標題用的簡稱：跟日曆同步腳本 CONFIG.STUDIO 一樣；沒列到的用店名。 */
     fun shortName(storeName: String, brandName: String): String {
         val n = storeName.ifBlank { brandName }
